@@ -479,7 +479,6 @@ export default function App() {
   const [message, setMessage] = useState(POETIC_TRIBUTES['Lover / Soulmate'][0]);
   const [tributeIdx, setTributeIdx] = useState(0);
   const [amountUsd, setAmountUsd] = useState(2000);
-  const [testOneRupee, setTestOneRupee] = useState(false);
   const [showAmount, setShowAmount] = useState(true);
 
   const [cardTilt, setCardTilt] = useState({ rx: 0, ry: 0, gx: 50, gy: 50 });
@@ -700,7 +699,6 @@ export default function App() {
           message: message.trim(),
           amount_usd: enforcedUsd,
           show_amount: showAmount,
-          test_one_rupee: testOneRupee,
         }),
       });
 
@@ -1409,7 +1407,7 @@ export default function App() {
                 className="w-full accent-[#D4AF37] cursor-pointer mb-3"
               />
 
-              <div className="grid grid-cols-5 gap-2">
+              <div className="grid grid-cols-4 gap-2">
                 {[
                   { val: 1000, label: '$1K' },
                   { val: 2000, label: '$2K' },
@@ -1419,12 +1417,9 @@ export default function App() {
                   <button
                     key={preset.val}
                     type="button"
-                    onClick={() => {
-                      setTestOneRupee(false);
-                      setAmountUsd(preset.val);
-                    }}
+                    onClick={() => setAmountUsd(preset.val)}
                     className={`py-1.5 rounded-lg text-xs border transition cursor-pointer ${
-                      !testOneRupee && Number(amountUsd) === preset.val
+                      Number(amountUsd) === preset.val
                         ? 'bg-[#D4AF37]/20 border-[#D4AF37] text-[#FDE68A] font-semibold'
                         : 'bg-[#07080B] border-[#D4AF37]/20 text-[#FAF6EE]/75 hover:border-[#D4AF37]/50'
                     }`}
@@ -1432,17 +1427,6 @@ export default function App() {
                     {preset.label}
                   </button>
                 ))}
-                <button
-                  type="button"
-                  onClick={() => setTestOneRupee((v) => !v)}
-                  className={`py-1.5 rounded-lg text-xs border transition cursor-pointer ${
-                    testOneRupee
-                      ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300 font-semibold'
-                      : 'bg-[#07080B] border-emerald-500/30 text-emerald-300/80 hover:border-emerald-400'
-                  }`}
-                >
-                  Test ₹1
-                </button>
               </div>
             </div>
 
@@ -1489,7 +1473,7 @@ export default function App() {
                 ) : (
                   <>
                     <CreditCard className="w-4 h-4" />
-                    Settle {testOneRupee ? '₹1 (Live Test)' : formatUsd(clampUsd(amountUsd))} via Razorpay &amp; Unlock Link
+                    Settle {formatUsd(clampUsd(amountUsd))} via Razorpay &amp; Unlock Link
                   </>
                 )}
               </button>

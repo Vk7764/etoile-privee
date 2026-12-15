@@ -104,9 +104,8 @@ class CreateOrderRequest(BaseModel):
     nickname: Optional[str] = Field(default="", max_length=120)
     memory_note: Optional[str] = Field(default="", max_length=300)
     message: str = Field(..., min_length=5, max_length=2500)
-    amount_usd: int = Field(..., ge=1, le=5500)
+    amount_usd: int = Field(..., ge=1000, le=5500)
     show_amount: bool = True
-    test_one_rupee: bool = False
 
 
 class VerifyPaymentRequest(BaseModel):
@@ -126,18 +125,14 @@ def create_tribute_order(payload: CreateOrderRequest):
     if not RAZORPAY_KEY_ID or not RAZORPAY_KEY_SECRET:
         raise HTTPException(status_code=500, detail="Razorpay secret key is not configured on server.")
 
-    if not payload.test_one_rupee and payload.amount_usd < 1000:
+    if payload.amount_usd < 1000:
         raise HTTPException(status_code=400, detail="Minimum monument commission is $1,000 USD.")
 
-    if payload.test_one_rupee:
-        currency = "INR"
-        amount_subunits = 100  # Exact ₹1.00 (100 paise) for live settlement test
+    currency = RAZORPAY_CURRENCY
+    if currency == "INR":
+        amount_subunits = int(round(payload.amount_usd * USD_TO_INR_RATE * 100))
     else:
-        currency = RAZORPAY_CURRENCY
-        if currency == "INR":
-            amount_subunits = int(round(payload.amount_usd * USD_TO_INR_RATE * 100))
-        else:
-            amount_subunits = int(payload.amount_usd * 100)
+        amount_subunits = int(payload.amount_usd * 100)
 
     token = uuid.uuid4().hex
     serial_id = f"EP-{uuid.uuid4().hex[:6].upper()}"
