@@ -10,6 +10,7 @@ import razorpay
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 load_dotenv()
@@ -20,26 +21,46 @@ RAZORPAY_CURRENCY = os.getenv("RAZORPAY_CURRENCY", "INR").strip().upper()
 USD_TO_INR_RATE = float(os.getenv("USD_TO_INR_RATE", "85"))
 FRONTEND_URL = os.getenv("FRONTEND_URL", "https://etoile-privee.vercel.app").strip()
 
-DB_PATH = os.path.join(os.path.dirname(__file__), "etoile_vault.db")
+# Use writable /tmp storage on Render/Linux so it never conflicts with git files
+if os.name != "nt" and os.path.isdir("/tmp"):
+    DB_PATH = "/tmp/etoile_vault.db"
+else:
+    DB_PATH = os.path.join(os.path.dirname(__file__), "etoile_vault.db")
 
 app = FastAPI(title="Étoile Privée Secure Vault")
 
+ALLOWED_ORIGINS = [
+    FRONTEND_URL,
+    "https://etoile-privee.vercel.app",
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        FRONTEND_URL,
-        "https://etoile-privee.vercel.app",
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-    ],
+    allow_origins=ALLOWED_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
 
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    origin = request.headers.get("origin", "https://etoile-privee.vercel.app")
+    allow_origin = origin if origin in ALLOWED_ORIGINS else "https://etoile-privee.vercel.app"
+    return JSONResponse(
+        status_code=500,
+        content={"detail": f"Vault server error: {str(exc)}"},
+        headers={
+            "Access-Control-Allow-Origin": allow_origin,
+            "Access-Control-Allow-Credentials": "true",
+        },
+    )
+
+
 def get_db():
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -110,7 +131,7 @@ def create_tribute_order(payload: CreateOrderRequest):
 
     if payload.test_one_rupee:
         currency = "INR"
-        amount_subunits = 100  # Exact ₹1.00 (100 paise) for live settlement check
+        amount_subunits = 100  # Exact ₹1.00 (100 paise) for live settlement test
     else:
         currency = RAZORPAY_CURRENCY
         if currency == "INR":
@@ -139,34 +160,38 @@ def create_tribute_order(payload: CreateOrderRequest):
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Razorpay order creation failed: {str(exc)}")
 
-    conn = get_db()
-    conn.execute(
-        """
-        INSERT INTO tributes (
-            token, serial_id, recipient_name, sender_name, relationship,
-            nickname, memory_note, message, amount_usd, amount_subunits,
-            currency, show_amount, razorpay_order_id, status, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)
-        """,
-        (
-            token,
-            serial_id,
-            payload.recipient_name,
-            payload.sender_name,
-            payload.relationship,
-            payload.nickname or "",
-            payload.memory_note or "",
-            payload.message,
-            payload.amount_usd,
-            amount_subunits,
-            currency,
-            1 if payload.show_amount else 0,
-            rzp_order["id"],
-            datetime.now(timezone.utc).isoformat(),
-        ),
-    )
-    conn.commit()
-    conn.close()
+    try:
+        init_db()
+        conn = get_db()
+        conn.execute(
+            """
+            INSERT INTO tributes (
+                token, serial_id, recipient_name, sender_name, relationship,
+                nickname, memory_note, message, amount_usd, amount_subunits,
+                currency, show_amount, razorpay_order_id, status, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)
+            """,
+            (
+                token,
+                serial_id,
+                payload.recipient_name,
+                payload.sender_name,
+                payload.relationship,
+                payload.nickname or "",
+                payload.memory_note or "",
+                payload.message,
+                payload.amount_usd,
+                amount_subunits,
+                currency,
+                1 if payload.show_amount else 0,
+                rzp_order["id"],
+                datetime.now(timezone.utc).isoformat(),
+            ),
+        )
+        conn.commit()
+        conn.close()
+    except Exception as db_exc:
+        raise HTTPException(status_code=500, detail=f"Vault storage error: {str(db_exc)}")
 
     return {
         "key_id": RAZORPAY_KEY_ID,
@@ -224,6 +249,7 @@ def verify_tribute_payment(payload: VerifyPaymentRequest):
 
 @app.get("/api/tributes/{token}")
 def get_verified_tribute(token: str):
+    init_db()
     conn = get_db()
     row = conn.execute("SELECT * FROM tributes WHERE token = ?", (token,)).fetchone()
     conn.close()
@@ -268,6 +294,7 @@ async def razorpay_webhook(request: Request):
         order_id = payment_entity.get("order_id")
         payment_id = payment_entity.get("id")
         if order_id and payment_id:
+            init_db()
             conn = get_db()
             conn.execute(
                 """
