@@ -2401,6 +2401,13 @@ export default function App() {
             >
               Cancellation &amp; Refund Policy
             </button>
+            <button
+              type="button"
+              onClick={() => setActivePolicyModal('delivery')}
+              className="hover:text-[#D4AF37] transition cursor-pointer touch-manipulation"
+            >
+              Digital Delivery &amp; Contact
+            </button>
           </div>
         </div>
       </footer>
@@ -2418,6 +2425,7 @@ export default function App() {
               {activePolicyModal === 'terms' && 'Terms & Conditions'}
               {activePolicyModal === 'privacy' && 'Privacy Policy'}
               {activePolicyModal === 'refund' && 'Cancellation & Refund Policy'}
+              {activePolicyModal === 'delivery' && 'Digital Delivery & Contact Policy'}
             </h3>
             <div className="text-xs text-[#FAF6EE]/80 space-y-2.5 leading-relaxed">
               {activePolicyModal === 'terms' && (
@@ -2447,6 +2455,19 @@ export default function App() {
                   </p>
                   <p>
                     If an amount is debited due to a network interruption without generating a verified tribute token, contact vikashkumar47023@gmail.com with your Razorpay Payment ID for priority resolution within 5–7 business days.
+                  </p>
+                </>
+              )}
+              {activePolicyModal === 'delivery' && (
+                <>
+                  <p>
+                    <strong>100% Instant Digital Fulfillment:</strong> Étoile Privée delivers exclusively digital interactive monuments, private encrypted URLs, and downloadable 24K PNG keepsakes. No physical goods are shipped.
+                  </p>
+                  <p>
+                    <strong>Delivery Timeline:</strong> Immediately upon cryptographic Razorpay payment capture (within 2 seconds), your private recipient link and 24K PNG certificate unlock on screen.
+                  </p>
+                  <p>
+                    <strong>Merchant &amp; Support Contact:</strong> Operated by Vikash Kumar, Akorhi Gola, Rohtas, Bihar, India. For any billing or technical assistance, write to <strong>vikashkumar47023@gmail.com</strong> (response within 24 hours).
                   </p>
                 </>
               )}
