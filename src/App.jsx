@@ -24,7 +24,6 @@ import {
   Feather,
   DollarSign,
   AlertTriangle,
-  Loader2,
   FileText,
   Star,
   Compass,
@@ -101,7 +100,7 @@ function EtoileBrandLogo({ size = 40, className = '' }) {
         <linearGradient id="epGoldLeaf" x1="15%" y1="10%" x2="88%" y2="90%">
           <stop offset="0%" stopColor="#FFFBEB" />
           <stop offset="32%" stopColor="#FDE68A" />
-          <stop offset="68%" stop-color="#D4AF37" />
+          <stop offset="68%" stopColor="#D4AF37" />
           <stop offset="100%" stopColor="#926F14" />
         </linearGradient>
       </defs>
@@ -137,7 +136,7 @@ function getTierConfig(amountUsd) {
       code: 'TIER IV • ETERNITY BESPOKE',
       name: 'Eternity Bespoke',
       accent: '#FDE68A',
-      badgeBg: 'rgba(253, 230, 138, 0.14)',
+      badgeBg: 'rgba(253, 230, 138, 0.16)',
       borderColor: 'rgba(253, 230, 138, 0.55)',
       sealLabel: 'One-of-One Eternity Patron Seal',
       visualDesc: 'Initials Star Constellation + Golden Meteor Shower + Full Spatial Symphony',
@@ -149,7 +148,7 @@ function getTierConfig(amountUsd) {
       code: 'TIER III • CELESTIAL DIAMOND',
       name: 'Celestial Diamond',
       accent: '#38BDF8',
-      badgeBg: 'rgba(56, 189, 248, 0.14)',
+      badgeBg: 'rgba(56, 189, 248, 0.16)',
       borderColor: 'rgba(56, 189, 248, 0.5)',
       sealLabel: 'Platinum & Diamond Crown Crest',
       visualDesc: 'Prismatic Diamond Rays + Golden Fireworks + Grand Piano & Strings',
@@ -161,7 +160,7 @@ function getTierConfig(amountUsd) {
       code: 'TIER II • IMPERIAL AURORA',
       name: 'Imperial Aurora',
       accent: '#10B981',
-      badgeBg: 'rgba(16, 185, 129, 0.14)',
+      badgeBg: 'rgba(16, 185, 129, 0.16)',
       borderColor: 'rgba(16, 185, 129, 0.45)',
       sealLabel: 'Emerald & Champagne Crest',
       visualDesc: 'Northern Lights Ribbons + 260 Stardust Particles + Celesta & String Pad',
@@ -172,7 +171,7 @@ function getTierConfig(amountUsd) {
     code: 'TIER I • SOVEREIGN GOLD',
     name: 'Sovereign Gold',
     accent: '#D4AF37',
-    badgeBg: 'rgba(212, 175, 55, 0.14)',
+    badgeBg: 'rgba(212, 175, 55, 0.16)',
     borderColor: 'rgba(212, 175, 55, 0.45)',
     sealLabel: 'Embossed 24K Gold Wax Seal',
     visualDesc: '24K Gold Snowfall + Candlelight Bokeh + Solo Celesta Chimes',
@@ -195,33 +194,36 @@ function getInitials(recipient, sender) {
 
 function CelestialStageCanvas({ tier, recipientName, senderName, burstTrigger, onCanvasTap }) {
   const canvasRef = useRef(null);
+  const sizeRef = useRef({ w: 600, h: 560, dpr: 1, isMobile: false });
   const fireworksRef = useRef([]);
   const particlesRef = useRef([]);
+  const constellationRef = useRef([]);
   const meteorsRef = useRef([]);
 
   const spawnFirework = useCallback(
     (x, y, width, height) => {
-      const cx = x ?? width * (0.25 + Math.random() * 0.5);
-      const cy = y ?? height * (0.18 + Math.random() * 0.35);
+      const cx = x ?? width * (0.2 + Math.random() * 0.6);
+      const cy = y ?? height * (0.14 + Math.random() * 0.35);
       const palette =
         tier >= 4
           ? ['#FDE68A', '#D4AF37', '#38BDF8', '#FFFBEB']
           : tier === 3
           ? ['#38BDF8', '#D4AF37', '#F43F5E', '#FAF6EE']
           : ['#D4AF37', '#FDE68A', '#10B981'];
-      const count = tier >= 4 ? 54 : 38;
+      const isMob = sizeRef.current.isMobile;
+      const count = isMob ? (tier >= 4 ? 28 : 20) : tier >= 4 ? 46 : 32;
       for (let i = 0; i < count; i++) {
         const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.15;
-        const speed = 1.4 + Math.random() * 3.4;
+        const speed = 1.3 + Math.random() * 3.1;
         fireworksRef.current.push({
           x: cx,
           y: cy,
           vx: Math.cos(angle) * speed,
           vy: Math.sin(angle) * speed,
           alpha: 1,
-          decay: 0.014 + Math.random() * 0.012,
+          decay: 0.016 + Math.random() * 0.012,
           color: palette[i % palette.length],
-          size: 1.8 + Math.random() * 1.8,
+          size: 1.6 + Math.random() * 1.6,
         });
       }
     },
@@ -229,93 +231,141 @@ function CelestialStageCanvas({ tier, recipientName, senderName, burstTrigger, o
   );
 
   useEffect(() => {
-    if (burstTrigger > 0 && canvasRef.current) {
-      const rect = canvasRef.current.getBoundingClientRect();
-      spawnFirework(rect.width * 0.35, rect.height * 0.3, rect.width, rect.height);
-      setTimeout(() => {
-        spawnFirework(rect.width * 0.65, rect.height * 0.28, rect.width, rect.height);
-      }, 180);
+    if (burstTrigger > 0) {
+      const { w, h } = sizeRef.current;
+      spawnFirework(w * 0.3, h * 0.24, w, h);
+      const timer = setTimeout(() => {
+        spawnFirework(w * 0.7, h * 0.22, w, h);
+      }, 170);
+      return () => clearTimeout(timer);
     }
   }, [burstTrigger, spawnFirework]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { alpha: false });
     let animId;
     let frame = 0;
 
-    const particleCount = tier === 1 ? 95 : tier === 2 ? 175 : tier === 3 ? 240 : 310;
+    const updateDimensions = () => {
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const isMobile = window.innerWidth < 768;
+      const dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2);
+      sizeRef.current = { w: rect.width, h: rect.height, dpr, isMobile };
+      canvas.width = Math.floor(rect.width * dpr);
+      canvas.height = Math.floor(rect.height * dpr);
+    };
+
+    updateDimensions();
+    let resizeObserver;
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(updateDimensions);
+      resizeObserver.observe(canvas);
+    } else {
+      window.addEventListener('resize', updateDimensions);
+    }
+
+    const isMobInit = window.innerWidth < 768;
+    const particleCount = isMobInit
+      ? tier === 1
+        ? 65
+        : tier === 2
+        ? 95
+        : tier === 3
+        ? 120
+        : 145
+      : tier === 1
+      ? 110
+      : tier === 2
+      ? 175
+      : tier === 3
+      ? 230
+      : 280;
+
     particlesRef.current = Array.from({ length: particleCount }, () => ({
       x: Math.random(),
       y: Math.random(),
-      r: 0.8 + Math.random() * 2.2,
-      vy: 0.0005 + Math.random() * 0.0014,
-      vx: (Math.random() - 0.5) * 0.0006,
+      r: 1.0 + Math.random() * 2.3,
+      vy: 0.00045 + Math.random() * 0.0012,
+      vx: (Math.random() - 0.5) * 0.0005,
       phase: Math.random() * Math.PI * 2,
       gold: Math.random() > 0.25,
     }));
 
+    // Fixed bright constellation stars visible across the entire sky & behind glass card
+    constellationRef.current = [
+      { x: 0.12, y: 0.16, r: 2.2 },
+      { x: 0.22, y: 0.11, r: 2.8 },
+      { x: 0.34, y: 0.18, r: 2.1 },
+      { x: 0.45, y: 0.12, r: 2.5 },
+      { x: 0.62, y: 0.13, r: 2.4 },
+      { x: 0.76, y: 0.17, r: 2.9 },
+      { x: 0.88, y: 0.12, r: 2.1 },
+      { x: 0.16, y: 0.48, r: 2.3 },
+      { x: 0.84, y: 0.46, r: 2.4 },
+      { x: 0.24, y: 0.76, r: 2.2 },
+      { x: 0.78, y: 0.78, r: 2.5 },
+      { x: 0.5, y: 0.84, r: 2.3 },
+    ];
+
     const render = () => {
       frame++;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const rect = canvas.getBoundingClientRect();
-      if (canvas.width !== Math.floor(rect.width * dpr) || canvas.height !== Math.floor(rect.height * dpr)) {
-        canvas.width = Math.floor(rect.width * dpr);
-        canvas.height = Math.floor(rect.height * dpr);
-      }
+      const { w, h, dpr, isMobile } = sizeRef.current;
       ctx.save();
       ctx.scale(dpr, dpr);
-      const w = rect.width;
-      const h = rect.height;
 
-      const bgGrad = ctx.createRadialGradient(w * 0.5, h * 0.25, 20, w * 0.5, h * 0.5, Math.max(w, h) * 0.85);
+      // 1. Rich Celestial Night Sky Gradient
+      const bgGrad = ctx.createRadialGradient(w * 0.5, h * 0.3, 20, w * 0.5, h * 0.5, Math.max(w, h) * 0.85);
       if (tier >= 4) {
-        bgGrad.addColorStop(0, '#18140C');
-        bgGrad.addColorStop(0.55, '#090A10');
-        bgGrad.addColorStop(1, '#040406');
+        bgGrad.addColorStop(0, '#221B0E');
+        bgGrad.addColorStop(0.55, '#0B0D16');
+        bgGrad.addColorStop(1, '#040407');
       } else if (tier === 3) {
-        bgGrad.addColorStop(0, '#0C1926');
-        bgGrad.addColorStop(0.6, '#07090F');
-        bgGrad.addColorStop(1, '#040406');
+        bgGrad.addColorStop(0, '#0F2438');
+        bgGrad.addColorStop(0.6, '#080C14');
+        bgGrad.addColorStop(1, '#040407');
       } else if (tier === 2) {
-        bgGrad.addColorStop(0, '#091E18');
-        bgGrad.addColorStop(0.6, '#07090E');
-        bgGrad.addColorStop(1, '#040406');
+        bgGrad.addColorStop(0, '#0C2920');
+        bgGrad.addColorStop(0.6, '#080C12');
+        bgGrad.addColorStop(1, '#040407');
       } else {
-        bgGrad.addColorStop(0, '#171209');
-        bgGrad.addColorStop(0.6, '#08080C');
-        bgGrad.addColorStop(1, '#040406');
+        bgGrad.addColorStop(0, '#1E170B');
+        bgGrad.addColorStop(0.6, '#09090F');
+        bgGrad.addColorStop(1, '#040407');
       }
       ctx.fillStyle = bgGrad;
       ctx.fillRect(0, 0, w, h);
 
+      // 2. Northern Lights Aurora Ribbons (Tier 2+)
       if (tier >= 2) {
+        const stepX = isMobile ? 36 : 24;
         for (let band = 0; band < 3; band++) {
           ctx.beginPath();
-          const baseY = h * (0.2 + band * 0.08);
+          const baseY = h * (0.18 + band * 0.14);
           ctx.moveTo(0, baseY);
-          for (let x = 0; x <= w; x += 24) {
+          for (let x = 0; x <= w; x += stepX) {
             const wave =
-              Math.sin(x * 0.008 + frame * 0.015 + band) * 24 +
-              Math.cos(x * 0.015 - frame * 0.01) * 12;
+              Math.sin(x * 0.008 + frame * 0.015 + band) * 26 +
+              Math.cos(x * 0.015 - frame * 0.01) * 14;
             ctx.lineTo(x, baseY + wave);
           }
-          ctx.lineTo(w, baseY + 75);
-          ctx.lineTo(0, baseY + 75);
+          ctx.lineTo(w, baseY + 85);
+          ctx.lineTo(0, baseY + 85);
           ctx.closePath();
-          const auroraGrad = ctx.createLinearGradient(0, baseY - 20, 0, baseY + 75);
+          const auroraGrad = ctx.createLinearGradient(0, baseY - 20, 0, baseY + 85);
           if (tier >= 4) {
-            auroraGrad.addColorStop(0, 'rgba(253, 230, 138, 0.14)');
-            auroraGrad.addColorStop(0.5, 'rgba(56, 189, 248, 0.08)');
+            auroraGrad.addColorStop(0, 'rgba(253, 230, 138, 0.22)');
+            auroraGrad.addColorStop(0.5, 'rgba(56, 189, 248, 0.12)');
             auroraGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
           } else if (tier === 3) {
-            auroraGrad.addColorStop(0, 'rgba(56, 189, 248, 0.15)');
-            auroraGrad.addColorStop(0.5, 'rgba(212, 175, 55, 0.08)');
+            auroraGrad.addColorStop(0, 'rgba(56, 189, 248, 0.24)');
+            auroraGrad.addColorStop(0.5, 'rgba(212, 175, 55, 0.12)');
             auroraGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
           } else {
-            auroraGrad.addColorStop(0, 'rgba(16, 185, 129, 0.16)');
-            auroraGrad.addColorStop(0.5, 'rgba(212, 175, 55, 0.07)');
+            auroraGrad.addColorStop(0, 'rgba(16, 185, 129, 0.24)');
+            auroraGrad.addColorStop(0.5, 'rgba(212, 175, 55, 0.11)');
             auroraGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
           }
           ctx.fillStyle = auroraGrad;
@@ -323,23 +373,24 @@ function CelestialStageCanvas({ tier, recipientName, senderName, burstTrigger, o
         }
       }
 
+      // 3. Prismatic Diamond Light Rays (Tier 3+)
       if (tier >= 3) {
         ctx.save();
-        ctx.translate(w * 0.5, h * 0.24);
+        ctx.translate(w * 0.5, h * 0.35);
         const rayCount = tier >= 4 ? 12 : 8;
         for (let i = 0; i < rayCount; i++) {
           const angle = (Math.PI * 2 * i) / rayCount + frame * 0.0025;
           ctx.save();
           ctx.rotate(angle);
-          const rayGrad = ctx.createLinearGradient(0, 0, 0, h * 0.55);
-          rayGrad.addColorStop(0, tier >= 4 ? 'rgba(253,230,138,0.12)' : 'rgba(56,189,248,0.11)');
+          const rayGrad = ctx.createLinearGradient(0, 0, 0, h * 0.6);
+          rayGrad.addColorStop(0, tier >= 4 ? 'rgba(253,230,138,0.16)' : 'rgba(56,189,248,0.15)');
           rayGrad.addColorStop(1, 'rgba(0,0,0,0)');
           ctx.fillStyle = rayGrad;
           ctx.beginPath();
-          ctx.moveTo(-8, 0);
-          ctx.lineTo(8, 0);
-          ctx.lineTo(36, h * 0.55);
-          ctx.lineTo(-36, h * 0.55);
+          ctx.moveTo(-10, 0);
+          ctx.lineTo(10, 0);
+          ctx.lineTo(42, h * 0.6);
+          ctx.lineTo(-42, h * 0.6);
           ctx.closePath();
           ctx.fill();
           ctx.restore();
@@ -347,24 +398,55 @@ function CelestialStageCanvas({ tier, recipientName, senderName, burstTrigger, o
         ctx.restore();
       }
 
+      // 4. Constellation Lines & Bright Anchor Stars (Visible behind crystal glass card)
+      const cStars = constellationRef.current;
+      ctx.strokeStyle = 'rgba(212, 175, 55, 0.22)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const s1 = cStars[i];
+        const s2 = cStars[i + 1];
+        ctx.moveTo(s1.x * w, s1.y * h);
+        ctx.lineTo(s2.x * w, s2.y * h);
+      }
+      ctx.stroke();
+
+      cStars.forEach((st, idx) => {
+        const pulse = 0.65 + Math.sin(frame * 0.045 + idx) * 0.35;
+        const sx = st.x * w;
+        const sy = st.y * h;
+        // Soft halo
+        ctx.beginPath();
+        ctx.arc(sx, sy, st.r * 3.2, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(253, 230, 138, ${0.14 * pulse})`;
+        ctx.fill();
+        // Crisp 4-point star flare
+        ctx.strokeStyle = `rgba(255, 251, 235, ${0.75 * pulse})`;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(sx - st.r * 2.6, sy);
+        ctx.lineTo(sx + st.r * 2.6, sy);
+        ctx.moveTo(sx, sy - st.r * 2.6);
+        ctx.lineTo(sx, sy + st.r * 2.6);
+        ctx.stroke();
+      });
+
+      // 5. Eternity Constellation Monogram in Upper Sky (Tier 4)
       if (tier >= 4) {
         const emblem = getInitials(recipientName, senderName);
         ctx.save();
-        const pulse = 0.78 + Math.sin(frame * 0.04) * 0.22;
-        ctx.font = '600 34px Georgia, serif';
+        const pulse = 0.8 + Math.sin(frame * 0.04) * 0.2;
+        ctx.font = isMobile ? '600 24px Georgia, serif' : '600 30px Georgia, serif';
         ctx.textAlign = 'center';
-        ctx.shadowColor = 'rgba(253, 230, 138, 0.85)';
-        ctx.shadowBlur = 22 * pulse;
-        ctx.fillStyle = `rgba(254, 243, 199, ${0.85 * pulse})`;
-        ctx.fillText(emblem, w * 0.5, h * 0.22);
+        ctx.fillStyle = `rgba(254, 243, 199, ${0.9 * pulse})`;
+        ctx.fillText(emblem, w * 0.5, isMobile ? 86 : 96);
 
-        ctx.font = '500 10px system-ui, sans-serif';
-        ctx.shadowBlur = 0;
-        ctx.fillStyle = 'rgba(212, 175, 55, 0.75)';
-        ctx.fillText('ETERNITY CONSTELLATION MONOGRAM', w * 0.5, h * 0.22 + 20);
+        ctx.font = '600 9px system-ui, sans-serif';
+        ctx.fillStyle = 'rgba(212, 175, 55, 0.85)';
+        ctx.fillText('ETERNITY CONSTELLATION MONOGRAM', w * 0.5, isMobile ? 102 : 114);
         ctx.restore();
 
-        if (Math.random() < 0.045) {
+        if (Math.random() < (isMobile ? 0.03 : 0.045)) {
           meteorsRef.current.push({
             x: Math.random() * w * 0.8,
             y: Math.random() * h * 0.25,
@@ -375,10 +457,11 @@ function CelestialStageCanvas({ tier, recipientName, senderName, burstTrigger, o
         }
       }
 
-      if (tier >= 3 && frame % (tier >= 4 ? 95 : 140) === 0) {
+      if (tier >= 3 && frame % (tier >= 4 ? 100 : 145) === 0) {
         spawnFirework(undefined, undefined, w, h);
       }
 
+      // 6. Shooting Meteors
       meteorsRef.current = meteorsRef.current.filter((m) => m.life > 0.02);
       meteorsRef.current.forEach((m) => {
         m.x += m.vx;
@@ -395,6 +478,7 @@ function CelestialStageCanvas({ tier, recipientName, senderName, burstTrigger, o
         ctx.stroke();
       });
 
+      // 7. Drifting Stardust & Golden Snowfall
       particlesRef.current.forEach((p) => {
         p.y += p.vy;
         p.x += p.vx + Math.sin(frame * 0.015 + p.phase) * 0.0003;
@@ -407,42 +491,54 @@ function CelestialStageCanvas({ tier, recipientName, senderName, burstTrigger, o
 
         const px = p.x * w;
         const py = p.y * h;
-        const twinkle = 0.45 + Math.sin(frame * 0.05 + p.phase) * 0.45;
+        const twinkle = 0.55 + Math.sin(frame * 0.05 + p.phase) * 0.45;
         ctx.beginPath();
         ctx.arc(px, py, p.r, 0, Math.PI * 2);
         ctx.fillStyle = p.gold
-          ? `rgba(212, 175, 55, ${twinkle})`
-          : `rgba(250, 246, 238, ${twinkle * 0.85})`;
+          ? `rgba(245, 205, 86, ${twinkle})`
+          : `rgba(255, 252, 245, ${twinkle * 0.9})`;
         ctx.fill();
       });
 
-      fireworksRef.current = fireworksRef.current.filter((fw) => fw.alpha > 0.02);
+      // 8. GPU-Friendly Dual-Layer Radial Fireworks (Zero shadowBlur lag on iPhone/Android)
+      fireworksRef.current = fireworksRef.current.filter((fw) => fw.alpha > 0.03);
       fireworksRef.current.forEach((fw) => {
         fw.x += fw.vx;
         fw.y += fw.vy;
         fw.vy += 0.035;
         fw.vx *= 0.985;
         fw.alpha -= fw.decay;
-        ctx.save();
-        ctx.globalAlpha = Math.max(0, fw.alpha);
+
+        const a = Math.max(0, fw.alpha);
+        ctx.globalAlpha = a * 0.28;
         ctx.fillStyle = fw.color;
-        ctx.shadowColor = fw.color;
-        ctx.shadowBlur = 10;
+        ctx.beginPath();
+        ctx.arc(fw.x, fw.y, fw.size * 2.6, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.globalAlpha = a;
         ctx.beginPath();
         ctx.arc(fw.x, fw.y, fw.size, 0, Math.PI * 2);
         ctx.fill();
-        ctx.restore();
       });
+      ctx.globalAlpha = 1;
 
       ctx.restore();
       animId = requestAnimationFrame(render);
     };
 
     animId = requestAnimationFrame(render);
-    return () => cancelAnimationFrame(animId);
+    return () => {
+      cancelAnimationFrame(animId);
+      if (resizeObserver) {
+        resizeObserver.disconnect();
+      } else {
+        window.removeEventListener('resize', updateDimensions);
+      }
+    };
   }, [tier, recipientName, senderName, spawnFirework]);
 
-  const handleClick = (e) => {
+  const handleTap = (e) => {
     const rect = e.currentTarget.getBoundingClientRect();
     spawnFirework(e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height);
     if (onCanvasTap) onCanvasTap();
@@ -451,9 +547,9 @@ function CelestialStageCanvas({ tier, recipientName, senderName, burstTrigger, o
   return (
     <canvas
       ref={canvasRef}
-      onClick={handleClick}
-      title="Click anywhere on the night sky to launch golden fireworks"
-      className="absolute inset-0 w-full h-full cursor-pointer"
+      onClick={handleTap}
+      title="Tap anywhere on the night sky to launch golden fireworks"
+      className="absolute inset-0 w-full h-full cursor-pointer touch-manipulation"
     />
   );
 }
@@ -510,6 +606,11 @@ export default function App() {
 
   const tierInfo = useMemo(() => getTierConfig(activeData.amount_usd), [activeData.amount_usd]);
 
+  // Pre-warm Render backend silently while user composes their monument
+  useEffect(() => {
+    fetch(`${API_URL}/`, { method: 'GET' }).catch(() => {});
+  }, []);
+
   useEffect(() => {
     if (!tributeToken) return;
     let cancelled = false;
@@ -553,7 +654,9 @@ export default function App() {
         audioCtxRef.current = new AudioCtx();
       }
       const ctx = audioCtxRef.current;
-      if (ctx.state === 'suspended') ctx.resume();
+      if (ctx.state === 'suspended') {
+        ctx.resume().catch(() => {});
+      }
 
       if (audioTimerRef.current) clearInterval(audioTimerRef.current);
 
@@ -570,10 +673,14 @@ export default function App() {
         osc.type = 'sine';
         osc.frequency.setValueAtTime(freq, now);
         gain.gain.setValueAtTime(0.001, now);
-        gain.gain.exponentialRampToValueAtTime(0.07, now + 0.04);
+        gain.gain.exponentialRampToValueAtTime(0.065, now + 0.04);
         gain.gain.exponentialRampToValueAtTime(0.0008, now + 1.4);
         osc.connect(gain);
         gain.connect(ctx.destination);
+        osc.onended = () => {
+          osc.disconnect();
+          gain.disconnect();
+        };
         osc.start(now);
         osc.stop(now + 1.45);
 
@@ -583,10 +690,14 @@ export default function App() {
           pad.type = 'triangle';
           pad.frequency.setValueAtTime(freq * 0.5, now);
           padGain.gain.setValueAtTime(0.001, now);
-          padGain.gain.exponentialRampToValueAtTime(0.035, now + 0.25);
+          padGain.gain.exponentialRampToValueAtTime(0.032, now + 0.25);
           padGain.gain.exponentialRampToValueAtTime(0.0008, now + 2.2);
           pad.connect(padGain);
           padGain.connect(ctx.destination);
+          pad.onended = () => {
+            pad.disconnect();
+            padGain.disconnect();
+          };
           pad.start(now);
           pad.stop(now + 2.25);
         }
@@ -597,10 +708,14 @@ export default function App() {
           chime.type = 'sine';
           chime.frequency.setValueAtTime(freq * 2, now + 0.12);
           chimeGain.gain.setValueAtTime(0.001, now + 0.12);
-          chimeGain.gain.exponentialRampToValueAtTime(0.025, now + 0.16);
+          chimeGain.gain.exponentialRampToValueAtTime(0.022, now + 0.16);
           chimeGain.gain.exponentialRampToValueAtTime(0.0005, now + 1.1);
           chime.connect(chimeGain);
           chimeGain.connect(ctx.destination);
+          chime.onended = () => {
+            chime.disconnect();
+            chimeGain.disconnect();
+          };
           chime.start(now + 0.12);
           chime.stop(now + 1.15);
         }
@@ -647,12 +762,13 @@ export default function App() {
   };
 
   const handleCardMouseMove = (e) => {
+    if (window.innerWidth < 768) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const x = (e.clientX - rect.left) / rect.width;
     const y = (e.clientY - rect.top) / rect.height;
     setCardTilt({
-      rx: (0.5 - y) * 8,
-      ry: (x - 0.5) * 8,
+      rx: (0.5 - y) * 7,
+      ry: (x - 0.5) * 7,
       gx: Math.round(x * 100),
       gy: Math.round(y * 100),
     });
@@ -798,7 +914,6 @@ export default function App() {
     ctx.lineWidth = 1.5;
     ctx.strokeRect(62, 62, 956, 1226);
 
-    // Draw Bespoke 8-Point Star Crest at Top
     ctx.save();
     ctx.translate(540, 118);
     ctx.fillStyle = '#D4AF37';
@@ -904,7 +1019,7 @@ export default function App() {
   if (tributeToken) {
     if (verifying) {
       return (
-        <div className="min-h-screen bg-[#050507] text-[#FAF6EE] flex flex-col items-center justify-center p-6 text-center">
+        <div className="min-h-[100dvh] bg-[#050507] text-[#FAF6EE] flex flex-col items-center justify-center p-6 text-center">
           <EtoileBrandLogo size={64} className="mb-5 animate-pulse" />
           <p className="text-xs tracking-[0.28em] text-[#D4AF37] uppercase mb-2">Étoile Privée Vault</p>
           <h1 className="text-2xl font-serif text-[#FAF6EE]">Verifying Cryptographic Settlement...</h1>
@@ -917,7 +1032,7 @@ export default function App() {
 
     if (verifyError || !verifiedTribute) {
       return (
-        <div className="min-h-screen bg-[#050507] text-[#FAF6EE] flex flex-col items-center justify-center p-6 text-center">
+        <div className="min-h-[100dvh] bg-[#050507] text-[#FAF6EE] flex flex-col items-center justify-center p-6 text-center">
           <div className="max-w-md w-full rounded-2xl border border-rose-500/40 bg-[#0C0D12] p-8 shadow-2xl">
             <div className="w-14 h-14 rounded-full bg-rose-500/15 border border-rose-500/40 flex items-center justify-center mx-auto mb-4">
               <AlertTriangle className="w-7 h-7 text-rose-400" />
@@ -941,28 +1056,28 @@ export default function App() {
 
     if (!vaultOpened) {
       return (
-        <div className="min-h-screen bg-[#050507] text-[#FAF6EE] relative overflow-hidden flex items-center justify-center p-6">
+        <div className="min-h-[100dvh] bg-[#050507] text-[#FAF6EE] relative overflow-hidden flex items-center justify-center p-4 sm:p-6">
           <CelestialStageCanvas
             tier={tierInfo.tier}
             recipientName={verifiedTribute.recipient_name}
             senderName={verifiedTribute.sender_name}
             burstTrigger={0}
           />
-          <div className="relative z-10 max-w-lg w-full rounded-3xl border border-[#D4AF37]/40 bg-[#0A0B0F]/90 backdrop-blur-xl p-8 md:p-10 text-center shadow-[0_0_80px_rgba(212,175,55,0.18)]">
+          <div className="relative z-10 max-w-lg w-full rounded-3xl border border-[#D4AF37]/45 bg-[#0A0B0F]/45 backdrop-blur-md p-6 sm:p-10 text-center shadow-[0_0_80px_rgba(212,175,55,0.2)]">
             <EtoileBrandLogo size={54} className="mx-auto mb-4" />
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-[#D4AF37]/40 bg-[#D4AF37]/10 text-[#FDE68A] text-[11px] tracking-[0.22em] uppercase mb-5">
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-[#D4AF37]/45 bg-[#050507]/50 text-[#FDE68A] text-[11px] tracking-[0.2em] uppercase mb-5">
               <ShieldCheck className="w-3.5 h-3.5 text-[#D4AF37]" />
               Verified Vault • Serial #{verifiedTribute.serial_id}
             </div>
 
-            <p className="text-xs tracking-[0.25em] text-[#FAF6EE]/60 uppercase mb-2">
+            <p className="text-xs tracking-[0.25em] text-[#FAF6EE]/80 uppercase mb-2 [text-shadow:0_2px_8px_rgba(0,0,0,0.9)]">
               A Bespoke Christmas Monument Devoted Exclusively To
             </p>
-            <h1 className="text-4xl md:text-5xl font-serif text-[#FAF6EE] mb-2">
+            <h1 className="text-3xl sm:text-5xl font-serif text-[#FAF6EE] mb-2 [text-shadow:0_2px_14px_rgba(0,0,0,0.95)]">
               {verifiedTribute.recipient_name}
             </h1>
             {verifiedTribute.nickname && (
-              <p className="text-base italic font-serif text-[#D4AF37] mb-5">
+              <p className="text-base italic font-serif text-[#FDE68A] mb-5 [text-shadow:0_2px_10px_rgba(0,0,0,0.9)]">
                 “{verifiedTribute.nickname}”
               </p>
             )}
@@ -973,17 +1088,17 @@ export default function App() {
                 setBurstTrigger((n) => n + 1);
                 startSymphony(tierInfo.tier);
               }}
-              className="group relative mx-auto my-5 w-36 h-36 rounded-full bg-gradient-to-br from-[#FDE68A] via-[#D4AF37] to-[#926F14] p-1 shadow-[0_0_50px_rgba(212,175,55,0.45)] hover:scale-105 transition-transform cursor-pointer"
+              className="group relative mx-auto my-5 w-32 h-32 sm:w-36 sm:h-36 rounded-full bg-gradient-to-br from-[#FDE68A] via-[#D4AF37] to-[#926F14] p-1 shadow-[0_0_50px_rgba(212,175,55,0.45)] active:scale-95 hover:scale-105 transition-transform cursor-pointer touch-manipulation"
             >
               <div className="w-full h-full rounded-full bg-[#120E07] border-2 border-[#FDE68A]/70 flex flex-col items-center justify-center px-3">
-                <Gem className="w-8 h-8 text-[#FDE68A] mb-1.5 group-hover:rotate-12 transition-transform" />
+                <Gem className="w-7 h-7 sm:w-8 sm:h-8 text-[#FDE68A] mb-1.5 group-hover:rotate-12 transition-transform" />
                 <span className="text-[10px] font-bold tracking-[0.18em] text-[#FDE68A] uppercase leading-tight">
                   Tap Seal to Unveil
                 </span>
               </div>
             </button>
 
-            <p className="text-xs text-[#FAF6EE]/60">
+            <p className="text-xs text-[#FAF6EE]/80 [text-shadow:0_2px_8px_rgba(0,0,0,0.9)]">
               Commissioned by <span className="text-[#FAF6EE] font-medium">{verifiedTribute.sender_name}</span> •{' '}
               {tierInfo.name}
             </p>
@@ -993,7 +1108,7 @@ export default function App() {
     }
 
     return (
-      <div className="min-h-screen bg-[#050507] text-[#FAF6EE] relative overflow-hidden flex flex-col justify-between p-4 md:p-8">
+      <div className="min-h-[100dvh] bg-[#050507] text-[#FAF6EE] relative overflow-hidden flex flex-col justify-between p-4 sm:p-8 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
         <CelestialStageCanvas
           tier={tierInfo.tier}
           recipientName={verifiedTribute.recipient_name}
@@ -1001,85 +1116,90 @@ export default function App() {
           burstTrigger={burstTrigger}
         />
 
-        <div className="relative z-10 max-w-4xl w-full mx-auto flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-[#0C0D12]/85 border border-[#D4AF37]/40 text-xs text-[#FDE68A]">
-            <EtoileBrandLogo size={22} />
-            <span>Verified Serial #{verifiedTribute.serial_id}</span>
+        <div className="relative z-10 max-w-4xl w-full mx-auto flex flex-wrap items-center justify-between gap-2.5">
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#090A0F]/60 backdrop-blur-md border border-[#D4AF37]/45 text-xs text-[#FDE68A]">
+            <EtoileBrandLogo size={20} />
+            <span>Serial #{verifiedTribute.serial_id}</span>
           </div>
 
           <div className="flex items-center gap-2">
             <button
               onClick={() => setBurstTrigger((n) => n + 1)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#0C0D12]/85 border border-[#D4AF37]/35 text-xs text-[#FAF6EE] hover:border-[#D4AF37] transition cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#090A0F]/60 backdrop-blur-md border border-[#D4AF37]/40 text-xs text-[#FAF6EE] hover:border-[#D4AF37] transition cursor-pointer touch-manipulation"
             >
               <Sparkles className="w-3.5 h-3.5 text-[#D4AF37]" />
-              Launch Fireworks
+              <span>Fireworks</span>
             </button>
             <button
               onClick={toggleSymphony}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#0C0D12]/85 border border-[#D4AF37]/35 text-xs text-[#FAF6EE] hover:border-[#D4AF37] transition cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#090A0F]/60 backdrop-blur-md border border-[#D4AF37]/40 text-xs text-[#FAF6EE] hover:border-[#D4AF37] transition cursor-pointer touch-manipulation"
             >
               {isPlayingAudio ? (
                 <Volume2 className="w-3.5 h-3.5 text-[#D4AF37]" />
               ) : (
-                <VolumeX className="w-3.5 h-3.5 text-[#FAF6EE]/60" />
+                <VolumeX className="w-3.5 h-3.5 text-[#FAF6EE]/70" />
               )}
-              {isPlayingAudio ? 'Symphony On' : 'Play Symphony'}
+              <span>{isPlayingAudio ? 'Symphony On' : 'Play Symphony'}</span>
             </button>
           </div>
         </div>
 
-        <div className="relative z-10 max-w-2xl w-full mx-auto my-8 rounded-3xl border border-[#D4AF37]/45 bg-[#090A0F]/88 backdrop-blur-xl p-7 md:p-11 text-center shadow-[0_0_90px_rgba(212,175,55,0.2)]">
-          <EtoileBrandLogo size={48} className="mx-auto mb-3" />
-          <p className="text-[11px] tracking-[0.28em] text-[#D4AF37] uppercase mb-2">{tierInfo.code}</p>
-          <h1 className="text-3xl md:text-5xl font-serif text-[#FAF6EE] mb-2">
+        {/* Crystal-Clear Smoked Glass Card so Stars, Aurora & Fireworks Shine Through */}
+        <div className="relative z-10 max-w-2xl w-full mx-auto my-6 sm:my-8 rounded-3xl border border-[#D4AF37]/45 bg-[#07080C]/32 backdrop-blur-[5px] p-6 sm:p-10 text-center shadow-[0_0_80px_rgba(0,0,0,0.6)]">
+          <EtoileBrandLogo size={44} className="mx-auto mb-3" />
+          <p className="text-[11px] tracking-[0.26em] text-[#FDE68A] uppercase mb-2 [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]">
+            {tierInfo.code}
+          </p>
+          <h1 className="text-2xl sm:text-5xl font-serif text-[#FAF6EE] mb-2 [text-shadow:0_2px_14px_rgba(0,0,0,0.98)]">
             Merry Christmas, {verifiedTribute.recipient_name}
           </h1>
           {verifiedTribute.nickname && (
-            <p className="text-base italic font-serif text-[#FDE68A] mb-4">“{verifiedTribute.nickname}”</p>
+            <p className="text-base italic font-serif text-[#FDE68A] mb-3 [text-shadow:0_2px_10px_rgba(0,0,0,0.95)]">
+              “{verifiedTribute.nickname}”
+            </p>
           )}
           {verifiedTribute.memory_note && (
-            <p className="text-[11px] tracking-wider uppercase text-[#D4AF37]/80 mb-5">
+            <p className="text-[11px] tracking-wider uppercase text-[#FDE68A]/90 mb-4 [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]">
               {verifiedTribute.memory_note}
             </p>
           )}
 
-          <div className="h-px w-36 bg-gradient-to-r from-transparent via-[#D4AF37]/60 to-transparent mx-auto my-5" />
+          <div className="h-px w-36 bg-gradient-to-r from-transparent via-[#D4AF37]/75 to-transparent mx-auto my-4" />
 
-          <p className="text-lg md:text-xl font-serif italic leading-relaxed text-[#FAF6EE]/95 mb-8">
+          <p className="text-base sm:text-xl font-serif italic leading-relaxed text-[#FAF6EE] mb-7 [text-shadow:0_2px_14px_rgba(0,0,0,0.98)]">
             “{verifiedTribute.message}”
           </p>
 
           {verifiedTribute.show_amount && (
-            <div className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-[#D4AF37]/50 bg-[#D4AF37]/12 text-[#FDE68A] text-xs font-semibold tracking-wider uppercase mb-6">
+            <div className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-[#D4AF37]/55 bg-[#050507]/55 text-[#FDE68A] text-xs font-semibold tracking-wider uppercase mb-5">
               <Crown className="w-4 h-4 text-[#D4AF37]" />
               Verified {formatUsd(verifiedTribute.amount_usd)} Christmas Tribute
             </div>
           )}
 
-          <p className="text-lg font-serif text-[#FAF6EE]">
-            Devotedly yours, <span className="text-[#D4AF37]">{verifiedTribute.sender_name}</span>
+          <p className="text-base sm:text-lg font-serif text-[#FAF6EE] [text-shadow:0_2px_12px_rgba(0,0,0,0.98)]">
+            Devotedly yours, <span className="text-[#FDE68A] font-semibold">{verifiedTribute.sender_name}</span>
           </p>
 
-          <div className="mt-8 pt-6 border-t border-[#D4AF37]/20 flex flex-wrap items-center justify-center gap-3">
+          <div className="mt-7 pt-5 border-t border-[#D4AF37]/30 flex flex-col sm:flex-row items-center justify-center gap-3">
             <button
               onClick={() => handleDownloadKeepsake({ ...verifiedTribute, verified: true })}
-              className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#D4AF37] text-[#050507] font-semibold text-sm hover:bg-[#E5C158] transition cursor-pointer"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#D4AF37] text-[#050507] font-semibold text-sm hover:bg-[#E5C158] transition cursor-pointer touch-manipulation"
             >
               <Download className="w-4 h-4" />
-              Download 24K Collector&apos;s Keepsake (.PNG)
+              Download 24K Keepsake (.PNG)
             </button>
             <a
               href={window.location.pathname}
-              className="inline-flex items-center gap-2 px-5 py-3 rounded-xl border border-[#D4AF37]/40 bg-[#0C0D12] text-[#FAF6EE] text-sm hover:border-[#D4AF37] transition"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl border border-[#D4AF37]/45 bg-[#090A0F]/75 text-[#FAF6EE] text-sm hover:border-[#D4AF37] transition"
             >
               <Gift className="w-4 h-4 text-[#D4AF37]" />
-              Commission Your Own Tribute
+              Commission Your Own
             </a>
           </div>
         </div>
 
-        <div className="relative z-10 text-center text-[11px] text-[#FAF6EE]/50">
+        <div className="relative z-10 text-center text-[11px] text-[#FAF6EE]/70 [text-shadow:0_1px_6px_rgba(0,0,0,0.9)]">
           Étoile Privée • Cryptographically Verified Monument of Devotion
         </div>
       </div>
@@ -1087,36 +1207,37 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-[#050507] text-[#FAF6EE] flex flex-col">
-      <header className="sticky top-0 z-30 border-b border-[#D4AF37]/25 bg-[#050507]/90 backdrop-blur-xl">
-        <div className="max-w-7xl mx-auto px-4 md:px-8 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <EtoileBrandLogo size={40} />
-            <div>
-              <span className="font-serif text-lg tracking-wide text-[#FAF6EE] block leading-none">
+    <div className="min-h-[100dvh] bg-[#050507] text-[#FAF6EE] flex flex-col overflow-x-hidden">
+      <header className="sticky top-0 z-30 border-b border-[#D4AF37]/25 bg-[#050507]/90 backdrop-blur-md">
+        <div className="max-w-7xl mx-auto px-4 md:px-8 h-16 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <EtoileBrandLogo size={38} className="shrink-0" />
+            <div className="truncate">
+              <span className="font-serif text-base sm:text-lg tracking-wide text-[#FAF6EE] block leading-none">
                 Étoile Privée
               </span>
-              <span className="text-[10px] tracking-[0.22em] text-[#D4AF37] uppercase">
+              <span className="text-[9px] sm:text-[10px] tracking-[0.2em] text-[#D4AF37] uppercase block truncate mt-1">
                 Haute-Couture Digital Monuments
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => {
                 setPreviewSealBroken(false);
                 setPreviewUnboxingOpen(true);
               }}
-              className="hidden md:inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-[#D4AF37]/40 bg-[#D4AF37]/10 text-[#FDE68A] text-xs hover:bg-[#D4AF37]/20 transition cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#D4AF37]/40 bg-[#D4AF37]/12 text-[#FDE68A] text-xs hover:bg-[#D4AF37]/20 transition cursor-pointer touch-manipulation"
             >
               <Gem className="w-3.5 h-3.5 text-[#D4AF37]" />
-              Preview Recipient Unboxing
+              <span className="hidden sm:inline">Preview Unboxing</span>
+              <span className="sm:hidden">Unbox</span>
             </button>
             <button
               onClick={toggleSymphony}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#D4AF37]/35 bg-[#0C0D12] text-xs text-[#FAF6EE] hover:border-[#D4AF37] transition cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#D4AF37]/35 bg-[#0C0D12] text-xs text-[#FAF6EE] hover:border-[#D4AF37] transition cursor-pointer touch-manipulation"
             >
               {isPlayingAudio ? (
                 <Pause className="w-3.5 h-3.5 text-[#D4AF37]" />
@@ -1129,17 +1250,17 @@ export default function App() {
         </div>
       </header>
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 md:px-8 py-6">
-        <div className="mb-6 rounded-2xl border border-[#D4AF37]/25 bg-gradient-to-r from-[#0C0D12] via-[#13100A] to-[#0C0D12] px-5 py-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 md:px-8 py-5 sm:py-6">
+        <div className="mb-5 sm:mb-6 rounded-2xl border border-[#D4AF37]/25 bg-gradient-to-r from-[#0C0D12] via-[#13100A] to-[#0C0D12] px-4 sm:px-5 py-3.5 sm:py-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
           <div>
-            <p className="text-[10px] tracking-[0.26em] text-[#D4AF37] uppercase font-semibold">
+            <p className="text-[10px] tracking-[0.24em] text-[#D4AF37] uppercase font-semibold">
               By Private Commission Only • Cryptographically Minted
             </p>
-            <h1 className="text-lg md:text-xl font-serif text-[#FAF6EE] mt-0.5">
+            <h1 className="text-base sm:text-xl font-serif text-[#FAF6EE] mt-0.5">
               Turn Your Devotion Into an Eternal Celestial Monument Worthy of Remembering Forever
             </h1>
           </div>
-          <span className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-amber-500/35 bg-amber-500/10 text-amber-200 text-xs">
+          <span className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-amber-500/35 bg-amber-500/10 text-amber-200 text-[11px] sm:text-xs">
             <Lock className="w-3.5 h-3.5 text-[#D4AF37]" />
             Share Link &amp; 24K PNG Locked Until Settlement
           </span>
@@ -1147,7 +1268,7 @@ export default function App() {
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <section className="lg:col-span-7 flex flex-col gap-4">
-            <div className="relative rounded-3xl border border-[#D4AF37]/35 bg-[#090A0F] overflow-hidden min-h-[580px] md:min-h-[630px] flex flex-col justify-between p-6 md:p-8 shadow-[0_0_70px_rgba(212,175,55,0.12)]">
+            <div className="relative rounded-3xl border border-[#D4AF37]/35 bg-[#090A0F] overflow-hidden min-h-[520px] sm:min-h-[620px] flex flex-col justify-between p-4 sm:p-8 shadow-[0_0_70px_rgba(212,175,55,0.12)]">
               <CelestialStageCanvas
                 tier={tierInfo.tier}
                 recipientName={recipientName}
@@ -1157,7 +1278,7 @@ export default function App() {
 
               <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
                 <span
-                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold tracking-wider uppercase border"
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] sm:text-[11px] font-semibold tracking-wider uppercase border backdrop-blur-sm"
                   style={{
                     color: tierInfo.accent,
                     backgroundColor: tierInfo.badgeBg,
@@ -1168,30 +1289,18 @@ export default function App() {
                   {tierInfo.code}
                 </span>
 
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPreviewSealBroken(false);
-                      setPreviewUnboxingOpen(true);
-                    }}
-                    className="md:hidden inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0C0D12]/85 border border-[#D4AF37]/40 text-xs text-[#FDE68A] cursor-pointer"
-                  >
-                    <Gem className="w-3.5 h-3.5 text-[#D4AF37]" />
-                    Preview Unboxing
-                  </button>
-                  <button
-                    onClick={() => setBurstTrigger((n) => n + 1)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0C0D12]/80 border border-[#D4AF37]/35 text-xs text-[#FAF6EE] hover:border-[#D4AF37] transition cursor-pointer"
-                  >
-                    <Flame className="w-3.5 h-3.5 text-[#D4AF37]" />
-                    Test Fireworks
-                  </button>
-                </div>
+                <button
+                  onClick={() => setBurstTrigger((n) => n + 1)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0C0D12]/65 backdrop-blur-sm border border-[#D4AF37]/40 text-xs text-[#FAF6EE] hover:border-[#D4AF37] transition cursor-pointer touch-manipulation"
+                >
+                  <Flame className="w-3.5 h-3.5 text-[#D4AF37]" />
+                  Test Fireworks
+                </button>
               </div>
 
+              {/* Crystal-Clear Smoked Glass Preview Card so Background Stars & Aurora Stay Visible */}
               <div
-                className="relative z-10 my-auto py-6"
+                className="relative z-10 my-auto py-8 sm:py-10"
                 style={{ perspective: '1000px' }}
                 onMouseMove={handleCardMouseMove}
                 onMouseLeave={handleCardMouseLeave}
@@ -1201,42 +1310,44 @@ export default function App() {
                     transform: `rotateX(${cardTilt.rx}deg) rotateY(${cardTilt.ry}deg)`,
                     backgroundImage: `radial-gradient(circle at ${cardTilt.gx}% ${cardTilt.gy}%, rgba(253, 230, 138, 0.14), transparent 55%)`,
                   }}
-                  className="max-w-lg mx-auto rounded-2xl border border-[#D4AF37]/45 bg-[#07080C]/88 backdrop-blur-md p-6 md:p-8 text-center transition-transform duration-150 shadow-[0_20px_60px_rgba(0,0,0,0.65)]"
+                  className="max-w-lg mx-auto rounded-2xl border border-[#D4AF37]/45 bg-[#07080C]/30 backdrop-blur-[5px] p-5 sm:p-8 text-center transition-transform duration-150 shadow-[0_18px_50px_rgba(0,0,0,0.55)]"
                 >
-                  <EtoileBrandLogo size={38} className="mx-auto mb-2.5" />
-                  <p className="text-[10px] tracking-[0.26em] text-[#D4AF37] uppercase mb-1">
+                  <EtoileBrandLogo size={36} className="mx-auto mb-2.5" />
+                  <p className="text-[10px] tracking-[0.24em] text-[#FDE68A] uppercase mb-1 [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]">
                     {dedicationDate || 'December 25, 2026'} • {starAlignment}
                   </p>
-                  <h2 className="text-2xl md:text-4xl font-serif text-[#FAF6EE] mb-1">
+                  <h2 className="text-2xl sm:text-4xl font-serif text-[#FAF6EE] mb-1 [text-shadow:0_2px_12px_rgba(0,0,0,0.98)]">
                     Merry Christmas, {recipientName || 'Recipient'}
                   </h2>
                   {nickname && (
-                    <p className="text-sm italic font-serif text-[#FDE68A] mb-3">“{nickname}”</p>
+                    <p className="text-sm italic font-serif text-[#FDE68A] mb-3 [text-shadow:0_2px_10px_rgba(0,0,0,0.95)]">
+                      “{nickname}”
+                    </p>
                   )}
 
-                  <p className="text-sm md:text-base font-serif italic text-[#FAF6EE]/90 leading-relaxed my-4">
+                  <p className="text-sm sm:text-base font-serif italic text-[#FAF6EE] leading-relaxed my-4 [text-shadow:0_2px_12px_rgba(0,0,0,0.98)]">
                     “{message}”
                   </p>
 
                   {showAmount ? (
-                    <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-[#D4AF37]/45 bg-[#D4AF37]/12 text-[#FDE68A] text-xs font-semibold uppercase tracking-wider mb-4">
+                    <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-[#D4AF37]/50 bg-[#050507]/55 text-[#FDE68A] text-xs font-semibold uppercase tracking-wider mb-4">
                       <Crown className="w-3.5 h-3.5 text-[#D4AF37]" />
                       {formatUsd(amountUsd)} Christmas Monument
                     </div>
                   ) : (
-                    <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-[#FAF6EE]/20 bg-white/5 text-[#FAF6EE]/75 text-xs uppercase tracking-wider mb-4">
+                    <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-[#FAF6EE]/25 bg-[#050507]/45 text-[#FAF6EE]/85 text-xs uppercase tracking-wider mb-4">
                       Private Bespoke Commission
                     </div>
                   )}
 
-                  <p className="text-sm font-serif text-[#FAF6EE]/85">
-                    With eternal devotion, <span className="text-[#D4AF37]">{senderName || 'Sender'}</span>
+                  <p className="text-sm font-serif text-[#FAF6EE] [text-shadow:0_2px_10px_rgba(0,0,0,0.98)]">
+                    With eternal devotion, <span className="text-[#FDE68A] font-semibold">{senderName || 'Sender'}</span>
                   </p>
                 </div>
               </div>
 
-              <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-[#D4AF37]/20 text-xs">
-                <span className="text-[#FAF6EE]/75">{tierInfo.visualDesc}</span>
+              <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[#D4AF37]/25 text-[11px] sm:text-xs [text-shadow:0_1px_6px_rgba(0,0,0,0.9)]">
+                <span className="text-[#FAF6EE]/85">{tierInfo.visualDesc}</span>
                 <span className="inline-flex items-center gap-1.5 text-amber-300 font-medium">
                   <Lock className="w-3.5 h-3.5" />
                   Unlocks After Razorpay Capture
@@ -1246,7 +1357,7 @@ export default function App() {
           </section>
 
           <section className="lg:col-span-5 flex flex-col gap-5">
-            <div className="rounded-2xl border border-[#D4AF37]/30 bg-[#0C0D12] p-5 md:p-6">
+            <div className="rounded-2xl border border-[#D4AF37]/30 bg-[#0C0D12] p-4 sm:p-6">
               <div className="flex items-center justify-between mb-4">
                 <span className="text-[11px] tracking-[0.22em] text-[#D4AF37] uppercase font-semibold">
                   Act I • Devotion &amp; Celestial Provenance
@@ -1261,7 +1372,7 @@ export default function App() {
                     key={arch.id}
                     type="button"
                     onClick={() => setRelationship(arch.id)}
-                    className={`px-3 py-1.5 rounded-lg text-xs border transition cursor-pointer ${
+                    className={`px-3 py-1.5 rounded-lg text-xs border transition cursor-pointer touch-manipulation ${
                       relationship === arch.id
                         ? 'bg-[#D4AF37] text-[#050507] border-[#D4AF37] font-semibold'
                         : 'bg-[#07080B] text-[#FAF6EE]/80 border-[#D4AF37]/25 hover:border-[#D4AF37]/60'
@@ -1280,7 +1391,7 @@ export default function App() {
                     value={recipientName}
                     onChange={(e) => setRecipientName(e.target.value)}
                     placeholder="e.g. Elena"
-                    className="w-full px-3 py-2 rounded-xl bg-[#07080B] border border-[#D4AF37]/25 text-sm text-[#FAF6EE] focus:outline-none focus:border-[#D4AF37]"
+                    className="w-full px-3 py-2 rounded-xl bg-[#07080B] border border-[#D4AF37]/25 text-base sm:text-sm text-[#FAF6EE] focus:outline-none focus:border-[#D4AF37]"
                   />
                 </div>
                 <div>
@@ -1290,7 +1401,7 @@ export default function App() {
                     value={nickname}
                     onChange={(e) => setNickname(e.target.value)}
                     placeholder="e.g. My Safe Harbor"
-                    className="w-full px-3 py-2 rounded-xl bg-[#07080B] border border-[#D4AF37]/25 text-sm text-[#FAF6EE] focus:outline-none focus:border-[#D4AF37]"
+                    className="w-full px-3 py-2 rounded-xl bg-[#07080B] border border-[#D4AF37]/25 text-base sm:text-sm text-[#FAF6EE] focus:outline-none focus:border-[#D4AF37]"
                   />
                 </div>
               </div>
@@ -1303,7 +1414,7 @@ export default function App() {
                     value={senderName}
                     onChange={(e) => setSenderName(e.target.value)}
                     placeholder="e.g. Julian"
-                    className="w-full px-3 py-2 rounded-xl bg-[#07080B] border border-[#D4AF37]/25 text-sm text-[#FAF6EE] focus:outline-none focus:border-[#D4AF37]"
+                    className="w-full px-3 py-2 rounded-xl bg-[#07080B] border border-[#D4AF37]/25 text-base sm:text-sm text-[#FAF6EE] focus:outline-none focus:border-[#D4AF37]"
                   />
                 </div>
                 <div>
@@ -1316,7 +1427,7 @@ export default function App() {
                     value={dedicationDate}
                     onChange={(e) => setDedicationDate(e.target.value)}
                     placeholder="December 25, 2026"
-                    className="w-full px-3 py-2 rounded-xl bg-[#07080B] border border-[#D4AF37]/25 text-sm text-[#FAF6EE] focus:outline-none focus:border-[#D4AF37]"
+                    className="w-full px-3 py-2 rounded-xl bg-[#07080B] border border-[#D4AF37]/25 text-base sm:text-sm text-[#FAF6EE] focus:outline-none focus:border-[#D4AF37]"
                   />
                 </div>
               </div>
@@ -1330,7 +1441,7 @@ export default function App() {
                   <select
                     value={starAlignment}
                     onChange={(e) => setStarAlignment(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-[#07080B] border border-[#D4AF37]/25 text-sm text-[#FAF6EE] focus:outline-none focus:border-[#D4AF37]"
+                    className="w-full px-3 py-2 rounded-xl bg-[#07080B] border border-[#D4AF37]/25 text-base sm:text-sm text-[#FAF6EE] focus:outline-none focus:border-[#D4AF37]"
                   >
                     {STAR_DEDICATIONS.map((s) => (
                       <option key={s} value={s} className="bg-[#07080B]">
@@ -1346,7 +1457,7 @@ export default function App() {
                     value={memoryNote}
                     onChange={(e) => setMemoryNote(e.target.value)}
                     placeholder="Why they mean everything..."
-                    className="w-full px-3 py-2 rounded-xl bg-[#07080B] border border-[#D4AF37]/25 text-sm text-[#FAF6EE] focus:outline-none focus:border-[#D4AF37]"
+                    className="w-full px-3 py-2 rounded-xl bg-[#07080B] border border-[#D4AF37]/25 text-base sm:text-sm text-[#FAF6EE] focus:outline-none focus:border-[#D4AF37]"
                   />
                 </div>
               </div>
@@ -1356,7 +1467,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={handleComposePoetic}
-                  className="inline-flex items-center gap-1 text-[11px] text-[#D4AF37] hover:text-[#FDE68A] cursor-pointer font-medium"
+                  className="inline-flex items-center gap-1 text-[11px] text-[#D4AF37] hover:text-[#FDE68A] cursor-pointer font-medium touch-manipulation"
                 >
                   <Wand2 className="w-3 h-3" />
                   Compose Haute-Couture Letter
@@ -1366,11 +1477,11 @@ export default function App() {
                 rows={4}
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-[#07080B] border border-[#D4AF37]/25 text-sm text-[#FAF6EE] focus:outline-none focus:border-[#D4AF37] leading-relaxed"
+                className="w-full px-3 py-2 rounded-xl bg-[#07080B] border border-[#D4AF37]/25 text-base sm:text-sm text-[#FAF6EE] focus:outline-none focus:border-[#D4AF37] leading-relaxed"
               />
             </div>
 
-            <div className="rounded-2xl border border-[#D4AF37]/30 bg-[#0C0D12] p-5 md:p-6">
+            <div className="rounded-2xl border border-[#D4AF37]/30 bg-[#0C0D12] p-4 sm:p-6">
               <div className="flex items-center justify-between mb-3">
                 <span className="text-[11px] tracking-[0.22em] text-[#D4AF37] uppercase font-semibold">
                   Act II • Devotion Tier ($1,000 – $5,500)
@@ -1418,7 +1529,7 @@ export default function App() {
                     key={preset.val}
                     type="button"
                     onClick={() => setAmountUsd(preset.val)}
-                    className={`py-1.5 rounded-lg text-xs border transition cursor-pointer ${
+                    className={`py-2 rounded-lg text-xs border transition cursor-pointer touch-manipulation ${
                       Number(amountUsd) === preset.val
                         ? 'bg-[#D4AF37]/20 border-[#D4AF37] text-[#FDE68A] font-semibold'
                         : 'bg-[#07080B] border-[#D4AF37]/20 text-[#FAF6EE]/75 hover:border-[#D4AF37]/50'
@@ -1430,7 +1541,7 @@ export default function App() {
               </div>
             </div>
 
-            <div className="rounded-2xl border border-[#D4AF37]/40 bg-[#0C0D12] p-5 md:p-6">
+            <div className="rounded-2xl border border-[#D4AF37]/40 bg-[#0C0D12] p-4 sm:p-6">
               <div className="flex items-center justify-between mb-3">
                 <span className="text-[11px] tracking-[0.22em] text-[#D4AF37] uppercase font-semibold">
                   Act III • Cryptographic Settlement
@@ -1441,15 +1552,21 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setShowAmount((v) => !v)}
-                className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#07080B] border border-[#D4AF37]/25 text-xs text-[#FAF6EE]/85 mb-4 cursor-pointer hover:border-[#D4AF37]/50"
+                className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#07080B] border border-[#D4AF37]/25 text-xs text-[#FAF6EE]/85 mb-4 cursor-pointer hover:border-[#D4AF37]/50 touch-manipulation"
               >
-                <span className="flex items-center gap-2">
-                  {showAmount ? <Eye className="w-4 h-4 text-[#D4AF37]" /> : <EyeOff className="w-4 h-4 text-[#FAF6EE]/60" />}
-                  {showAmount
-                    ? `Display Verified Amount ("${formatUsd(clampUsd(amountUsd))} Tribute")`
-                    : 'Discreet Private Edition (Hide Dollar Amount)'}
+                <span className="flex items-center gap-2 text-left">
+                  {showAmount ? (
+                    <Eye className="w-4 h-4 text-[#D4AF37] shrink-0" />
+                  ) : (
+                    <EyeOff className="w-4 h-4 text-[#FAF6EE]/60 shrink-0" />
+                  )}
+                  <span>
+                    {showAmount
+                      ? `Display Verified Amount ("${formatUsd(clampUsd(amountUsd))} Tribute")`
+                      : 'Discreet Private Edition (Hide Dollar Amount)'}
+                  </span>
                 </span>
-                <span className="text-[#D4AF37] font-medium">Switch</span>
+                <span className="text-[#D4AF37] font-medium shrink-0 ml-2">Switch</span>
               </button>
 
               {paymentError && (
@@ -1463,11 +1580,11 @@ export default function App() {
                 type="button"
                 disabled={processingPayment}
                 onClick={handleRazorpayCheckout}
-                className="w-full py-3.5 px-5 rounded-xl bg-gradient-to-r from-[#FDE68A] via-[#D4AF37] to-[#B8860B] text-[#050507] font-bold text-sm tracking-wide flex items-center justify-center gap-2 shadow-[0_0_30px_rgba(212,175,55,0.3)] hover:brightness-105 transition cursor-pointer disabled:opacity-60"
+                className="w-full py-3.5 px-5 rounded-xl bg-gradient-to-r from-[#FDE68A] via-[#D4AF37] to-[#B8860B] text-[#050507] font-bold text-sm tracking-wide flex items-center justify-center gap-2 shadow-[0_0_30px_rgba(212,175,55,0.3)] hover:brightness-105 transition cursor-pointer disabled:opacity-60 touch-manipulation"
               >
                 {processingPayment ? (
                   <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <Sparkles className="w-4 h-4 animate-spin" />
                     Connecting to Razorpay Vault...
                   </>
                 ) : (
@@ -1491,12 +1608,12 @@ export default function App() {
             <p className="text-[11px] tracking-[0.26em] text-[#D4AF37] uppercase mb-2">
               Why Patrons Commission Étoile Privée
             </p>
-            <h2 className="text-2xl md:text-3xl font-serif text-[#FAF6EE]">
+            <h2 className="text-2xl sm:text-3xl font-serif text-[#FAF6EE]">
               Every Monument Includes Four Bespoke Collector Deliverables
             </h2>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-10">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-10">
             {[
               {
                 icon: ShieldCheck,
@@ -1577,7 +1694,7 @@ export default function App() {
                 key={t.title}
                 type="button"
                 onClick={() => setAmountUsd(t.val)}
-                className={`text-left rounded-2xl border p-5 transition cursor-pointer ${
+                className={`text-left rounded-2xl border p-5 transition cursor-pointer touch-manipulation ${
                   tierInfo.name === t.title
                     ? 'border-[#D4AF37] bg-[#12100A] shadow-[0_0_30px_rgba(212,175,55,0.15)]'
                     : 'border-[#D4AF37]/20 bg-[#090A0F] hover:border-[#D4AF37]/45'
@@ -1604,25 +1721,25 @@ export default function App() {
         </section>
       </main>
 
-      {/* Interactive Unpaid Unboxing Preview Modal */}
+      {/* Interactive Unpaid Unboxing Preview Modal with Crystal-Clear Glass Card */}
       {previewUnboxingOpen && (
-        <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-lg flex items-center justify-center p-4">
-          <div className="max-w-xl w-full rounded-3xl border border-[#D4AF37]/50 bg-[#08090D] overflow-hidden relative shadow-[0_0_100px_rgba(212,175,55,0.25)]">
-            <div className="px-5 py-3 border-b border-[#D4AF37]/25 bg-[#0D0E14] flex items-center justify-between">
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-amber-300 uppercase">
+        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+          <div className="max-w-xl w-full max-h-[92dvh] flex flex-col rounded-3xl border border-[#D4AF37]/50 bg-[#08090D] overflow-hidden relative shadow-[0_0_100px_rgba(212,175,55,0.25)]">
+            <div className="px-4 sm:px-5 py-3 border-b border-[#D4AF37]/25 bg-[#0D0E14] flex items-center justify-between shrink-0">
+              <span className="inline-flex items-center gap-1.5 text-[10px] sm:text-[11px] font-semibold tracking-wider text-amber-300 uppercase">
                 <Lock className="w-3.5 h-3.5 text-[#D4AF37]" />
                 Recipient Unboxing Preview • Unsettled Draft
               </span>
               <button
                 type="button"
                 onClick={() => setPreviewUnboxingOpen(false)}
-                className="p-1.5 rounded-full text-[#FAF6EE]/70 hover:text-[#FAF6EE] cursor-pointer"
+                className="p-1.5 rounded-full text-[#FAF6EE]/70 hover:text-[#FAF6EE] cursor-pointer touch-manipulation"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="relative min-h-[440px] flex items-center justify-center p-6 text-center">
+            <div className="relative flex-1 min-h-[450px] sm:min-h-[500px] overflow-y-auto flex items-center justify-center p-4 sm:p-6 text-center">
               <CelestialStageCanvas
                 tier={tierInfo.tier}
                 recipientName={recipientName}
@@ -1631,15 +1748,19 @@ export default function App() {
               />
 
               {!previewSealBroken ? (
-                <div className="relative z-10 max-w-md w-full rounded-2xl border border-[#D4AF37]/40 bg-[#0A0B0F]/90 backdrop-blur-md p-7">
-                  <EtoileBrandLogo size={48} className="mx-auto mb-3" />
-                  <p className="text-[10px] tracking-[0.25em] text-[#D4AF37] uppercase mb-1">
+                <div className="relative z-10 max-w-md w-full rounded-2xl border border-[#D4AF37]/45 bg-[#0A0B0F]/38 backdrop-blur-[5px] p-5 sm:p-7">
+                  <EtoileBrandLogo size={46} className="mx-auto mb-3" />
+                  <p className="text-[10px] tracking-[0.25em] text-[#FDE68A] uppercase mb-1 [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]">
                     {starAlignment}
                   </p>
-                  <h3 className="text-3xl font-serif text-[#FAF6EE] mb-1">
+                  <h3 className="text-2xl sm:text-3xl font-serif text-[#FAF6EE] mb-1 [text-shadow:0_2px_12px_rgba(0,0,0,0.98)]">
                     {recipientName || 'Recipient'}
                   </h3>
-                  {nickname && <p className="text-sm italic font-serif text-[#FDE68A] mb-4">“{nickname}”</p>}
+                  {nickname && (
+                    <p className="text-sm italic font-serif text-[#FDE68A] mb-4 [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]">
+                      “{nickname}”
+                    </p>
+                  )}
 
                   <button
                     type="button"
@@ -1648,7 +1769,7 @@ export default function App() {
                       setBurstTrigger((n) => n + 1);
                       startSymphony(tierInfo.tier);
                     }}
-                    className="mx-auto my-4 w-28 h-28 rounded-full bg-gradient-to-br from-[#FDE68A] via-[#D4AF37] to-[#926F14] p-1 shadow-[0_0_40px_rgba(212,175,55,0.4)] hover:scale-105 transition-transform cursor-pointer"
+                    className="mx-auto my-3 w-28 h-28 rounded-full bg-gradient-to-br from-[#FDE68A] via-[#D4AF37] to-[#926F14] p-1 shadow-[0_0_40px_rgba(212,175,55,0.45)] active:scale-95 hover:scale-105 transition-transform cursor-pointer touch-manipulation"
                   >
                     <div className="w-full h-full rounded-full bg-[#120E07] border border-[#FDE68A]/70 flex flex-col items-center justify-center px-2">
                       <Gem className="w-6 h-6 text-[#FDE68A] mb-1" />
@@ -1657,22 +1778,22 @@ export default function App() {
                       </span>
                     </div>
                   </button>
-                  <p className="text-xs text-[#FAF6EE]/60">
+                  <p className="text-xs text-[#FAF6EE]/85 mt-2 [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]">
                     Experience how {recipientName || 'your recipient'} unveils your tribute.
                   </p>
                 </div>
               ) : (
-                <div className="relative z-10 max-w-md w-full rounded-2xl border border-[#D4AF37]/45 bg-[#090A0F]/90 backdrop-blur-md p-7">
-                  <p className="text-[10px] tracking-[0.25em] text-[#D4AF37] uppercase mb-1">
+                <div className="relative z-10 max-w-md w-full rounded-2xl border border-[#D4AF37]/45 bg-[#07080C]/32 backdrop-blur-[5px] p-5 sm:p-7">
+                  <p className="text-[10px] tracking-[0.25em] text-[#FDE68A] uppercase mb-1 [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]">
                     {tierInfo.code}
                   </p>
-                  <h3 className="text-2xl font-serif text-[#FAF6EE] mb-3">
+                  <h3 className="text-2xl sm:text-3xl font-serif text-[#FAF6EE] mb-3 [text-shadow:0_2px_12px_rgba(0,0,0,0.98)]">
                     Merry Christmas, {recipientName || 'Recipient'}
                   </h3>
-                  <p className="text-sm font-serif italic text-[#FAF6EE]/90 leading-relaxed mb-5">
+                  <p className="text-sm sm:text-base font-serif italic text-[#FAF6EE] leading-relaxed mb-5 [text-shadow:0_2px_12px_rgba(0,0,0,0.98)]">
                     “{message}”
                   </p>
-                  <p className="text-sm font-serif text-[#D4AF37] mb-5">
+                  <p className="text-sm font-serif text-[#FDE68A] mb-5 [text-shadow:0_2px_10px_rgba(0,0,0,0.98)]">
                     Devotedly yours, {senderName || 'Sender'}
                   </p>
                   <button
@@ -1681,7 +1802,7 @@ export default function App() {
                       setPreviewUnboxingOpen(false);
                       handleRazorpayCheckout();
                     }}
-                    className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-[#FDE68A] via-[#D4AF37] to-[#B8860B] text-[#050507] font-bold text-xs uppercase tracking-wider cursor-pointer"
+                    className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-[#FDE68A] via-[#D4AF37] to-[#B8860B] text-[#050507] font-bold text-xs uppercase tracking-wider cursor-pointer touch-manipulation"
                   >
                     Settle {formatUsd(clampUsd(amountUsd))} to Mint Real Link &amp; PNG
                   </button>
@@ -1694,10 +1815,10 @@ export default function App() {
 
       {settledData && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="max-w-lg w-full rounded-3xl border border-[#D4AF37]/60 bg-[#0B0C11] p-6 md:p-8 text-center shadow-[0_0_90px_rgba(212,175,55,0.28)] relative">
+          <div className="max-w-lg w-full max-h-[92dvh] overflow-y-auto rounded-3xl border border-[#D4AF37]/60 bg-[#0B0C11] p-6 sm:p-8 text-center shadow-[0_0_90px_rgba(212,175,55,0.28)] relative">
             <button
               onClick={() => setSettledData(null)}
-              className="absolute top-4 right-4 p-2 rounded-full text-[#FAF6EE]/60 hover:text-[#FAF6EE] cursor-pointer"
+              className="absolute top-4 right-4 p-2 rounded-full text-[#FAF6EE]/60 hover:text-[#FAF6EE] cursor-pointer touch-manipulation"
             >
               <X className="w-5 h-5" />
             </button>
@@ -1719,7 +1840,7 @@ export default function App() {
               <span className="text-xs text-[#FDE68A] truncate">{settledData.share_url}</span>
               <button
                 onClick={() => handleCopyShareUrl(settledData.share_url)}
-                className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#D4AF37] text-[#050507] text-xs font-semibold cursor-pointer"
+                className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#D4AF37] text-[#050507] text-xs font-semibold cursor-pointer touch-manipulation"
               >
                 {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                 {copiedLink ? 'Copied' : 'Copy Link'}
@@ -1751,7 +1872,7 @@ export default function App() {
 
             <button
               onClick={() => handleDownloadKeepsake({ ...settledData, verified: true })}
-              className="w-full py-2.5 px-4 rounded-xl border border-[#D4AF37]/35 bg-[#07080B] text-[#FAF6EE] text-xs font-medium flex items-center justify-center gap-2 hover:border-[#D4AF37] transition cursor-pointer"
+              className="w-full py-2.5 px-4 rounded-xl border border-[#D4AF37]/35 bg-[#07080B] text-[#FAF6EE] text-xs font-medium flex items-center justify-center gap-2 hover:border-[#D4AF37] transition cursor-pointer touch-manipulation"
             >
               <Download className="w-4 h-4 text-[#D4AF37]" />
               Download 24K Collector&apos;s Keepsake (.PNG)
@@ -1760,7 +1881,7 @@ export default function App() {
         </div>
       )}
 
-      <footer className="border-t border-[#D4AF37]/20 bg-[#07080B] py-7 px-4 md:px-8 mt-12">
+      <footer className="border-t border-[#D4AF37]/20 bg-[#07080B] py-7 px-4 md:px-8 mt-12 pb-[max(1.75rem,env(safe-area-inset-bottom))]">
         <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-4 text-xs text-[#FAF6EE]/65">
           <div className="flex items-center gap-3 text-center md:text-left">
             <EtoileBrandLogo size={34} className="shrink-0" />
@@ -1768,7 +1889,7 @@ export default function App() {
               <p className="text-[#FAF6EE]/90 font-medium">
                 Étoile Privée — Operated by Vikash Kumar
               </p>
-              <p className="mt-0.5 flex items-center justify-center md:justify-start gap-1.5">
+              <p className="mt-0.5 flex flex-wrap items-center justify-center md:justify-start gap-1.5">
                 <span>Akorhi Gola, Rohtas, Bihar, India</span>
                 <span>•</span>
                 <a href="mailto:vikashkumar47023@gmail.com" className="inline-flex items-center gap-1 hover:text-[#D4AF37]">
@@ -1783,7 +1904,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setActivePolicyModal('terms')}
-              className="hover:text-[#D4AF37] transition cursor-pointer inline-flex items-center gap-1"
+              className="hover:text-[#D4AF37] transition cursor-pointer inline-flex items-center gap-1 touch-manipulation"
             >
               <FileText className="w-3.5 h-3.5" />
               Terms &amp; Conditions
@@ -1791,14 +1912,14 @@ export default function App() {
             <button
               type="button"
               onClick={() => setActivePolicyModal('privacy')}
-              className="hover:text-[#D4AF37] transition cursor-pointer"
+              className="hover:text-[#D4AF37] transition cursor-pointer touch-manipulation"
             >
               Privacy Policy
             </button>
             <button
               type="button"
               onClick={() => setActivePolicyModal('refund')}
-              className="hover:text-[#D4AF37] transition cursor-pointer"
+              className="hover:text-[#D4AF37] transition cursor-pointer touch-manipulation"
             >
               Cancellation &amp; Refund Policy
             </button>
@@ -1808,10 +1929,10 @@ export default function App() {
 
       {activePolicyModal && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="max-w-lg w-full rounded-2xl border border-[#D4AF37]/40 bg-[#0C0D12] p-6 text-left relative">
+          <div className="max-w-lg w-full max-h-[88dvh] overflow-y-auto rounded-2xl border border-[#D4AF37]/40 bg-[#0C0D12] p-6 text-left relative">
             <button
               onClick={() => setActivePolicyModal(null)}
-              className="absolute top-4 right-4 text-[#FAF6EE]/60 hover:text-[#FAF6EE] cursor-pointer"
+              className="absolute top-4 right-4 text-[#FAF6EE]/60 hover:text-[#FAF6EE] cursor-pointer touch-manipulation"
             >
               <X className="w-5 h-5" />
             </button>
