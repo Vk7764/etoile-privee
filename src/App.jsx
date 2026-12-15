@@ -30,6 +30,8 @@ import {
   Award,
   Calendar,
   Mail,
+  Clock,
+  Send,
 } from 'lucide-react';
 
 const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/$/, '');
@@ -46,84 +48,144 @@ const ARCHETYPES = [
 
 const RELATIONSHIP_THEMES = {
   'Lover / Soulmate': {
-    atmosphereName: 'Crimson Velvet & Rose Gold',
-    skyCenter: '#2B0B17',
-    skyMid: '#12060D',
+    atmosphereName: 'Crimson Velvet & Christmas Gold',
+    skyCenter: '#2D0B18',
+    skyMid: '#13060E',
     skyEdge: '#050305',
-    aurora1: 'rgba(244, 63, 94, 0.26)',
-    aurora2: 'rgba(253, 230, 138, 0.15)',
+    aurora1: 'rgba(244, 63, 94, 0.25)',
+    aurora2: 'rgba(253, 230, 138, 0.16)',
     rayColor: 'rgba(251, 113, 133, 0.16)',
     ringColor: 'rgba(253, 164, 175, 0.18)',
-    bokehColor: 'rgba(244, 63, 94, 0.13)',
+    bokehColor: 'rgba(244, 63, 94, 0.14)',
     particlePrimary: [253, 224, 171],
-    particleSecondary: [251, 113, 133],
+    particleSecondary: [255, 250, 245],
     fireworkPalette: ['#FB7185', '#FDE68A', '#F43F5E', '#FFFBEB'],
     glowHex: '#FB7185',
+    earlyExcitement:
+      'I know December 25th is still ahead, but I am so excited and my heart could not wait another single second to show you what you mean to me—so I unlocked your Christmas monument early.',
+    inviteHeadline: 'An Early Bespoke Christmas Monument Devoted Exclusively To You',
   },
   'Crush (Bold Confession)': {
-    atmosphereName: 'Electric Amethyst & Sunset',
-    skyCenter: '#250C38',
+    atmosphereName: 'Midnight Amethyst & Starlight',
+    skyCenter: '#260C3A',
     skyMid: '#10061C',
     skyEdge: '#040307',
-    aurora1: 'rgba(217, 70, 239, 0.26)',
-    aurora2: 'rgba(251, 146, 60, 0.15)',
+    aurora1: 'rgba(217, 70, 239, 0.25)',
+    aurora2: 'rgba(251, 146, 60, 0.16)',
     rayColor: 'rgba(232, 121, 249, 0.16)',
     ringColor: 'rgba(232, 121, 249, 0.18)',
-    bokehColor: 'rgba(192, 38, 211, 0.13)',
+    bokehColor: 'rgba(192, 38, 211, 0.14)',
     particlePrimary: [245, 208, 254],
-    particleSecondary: [253, 186, 116],
+    particleSecondary: [255, 251, 235],
     fireworkPalette: ['#E879F9', '#FDBA74', '#D4AF37', '#FAF5FF'],
     glowHex: '#E879F9',
+    earlyExcitement:
+      'I tried to wait until December 25th, honestly—but I am way too excited and cannot hold this confession back for one more second. Open your early Christmas monument right now.',
+    inviteHeadline: 'I Couldn’t Wait Until December 25th To Send You This',
   },
   'Family / Parents': {
-    atmosphereName: 'Warm Hearth Amber & Emerald',
-    skyCenter: '#261808',
-    skyMid: '#0B1610',
+    atmosphereName: 'Yuletide Emerald & Hearth Gold',
+    skyCenter: '#1E1A09',
+    skyMid: '#0A1912',
     skyEdge: '#040505',
-    aurora1: 'rgba(245, 158, 11, 0.24)',
-    aurora2: 'rgba(16, 185, 129, 0.18)',
+    aurora1: 'rgba(16, 185, 129, 0.24)',
+    aurora2: 'rgba(245, 158, 11, 0.18)',
     rayColor: 'rgba(251, 191, 36, 0.15)',
     ringColor: 'rgba(252, 211, 77, 0.18)',
-    bokehColor: 'rgba(245, 158, 11, 0.13)',
+    bokehColor: 'rgba(245, 158, 11, 0.14)',
     particlePrimary: [253, 230, 138],
-    particleSecondary: [110, 231, 183],
+    particleSecondary: [236, 253, 245],
     fireworkPalette: ['#FBBF24', '#34D399', '#FDE68A', '#FFFBEB'],
-    glowHex: '#FBBF24',
+    glowHex: '#34D399',
+    earlyExcitement:
+      'Christmas is still around the corner, yet I am so grateful and excited that I could not wait another moment to honor everything you have done for me. An early Christmas tribute for you.',
+    inviteHeadline: 'An Early Christmas Monument of Gratitude & Family Honor',
   },
   'Ride-or-Die Best Friend': {
-    atmosphereName: 'Royal Sapphire & Electric Cyan',
-    skyCenter: '#0A2240',
+    atmosphereName: 'Winter Sapphire & Frost Gold',
+    skyCenter: '#0A2342',
     skyMid: '#060F1E',
     skyEdge: '#030508',
-    aurora1: 'rgba(56, 189, 248, 0.26)',
-    aurora2: 'rgba(250, 204, 21, 0.14)',
+    aurora1: 'rgba(56, 189, 248, 0.25)',
+    aurora2: 'rgba(250, 204, 21, 0.15)',
     rayColor: 'rgba(56, 189, 248, 0.16)',
     ringColor: 'rgba(125, 211, 252, 0.18)',
-    bokehColor: 'rgba(14, 165, 233, 0.13)',
+    bokehColor: 'rgba(14, 165, 233, 0.14)',
     particlePrimary: [186, 230, 253],
-    particleSecondary: [253, 224, 71],
+    particleSecondary: [255, 251, 235],
     fireworkPalette: ['#38BDF8', '#FDE047', '#818CF8', '#F0F9FF'],
     glowHex: '#38BDF8',
+    earlyExcitement:
+      'Why wait till December 25th when real ones celebrate early? I am too hyped and couldn’t wait one more second to drop this Christmas monument for you!',
+    inviteHeadline: 'Couldn’t Wait Till Dec 25 — Your Exclusive Christmas Monument',
   },
   'VIP / Mentor': {
     atmosphereName: 'Obsidian & Sovereign 24K Gold',
-    skyCenter: '#221B0D',
+    skyCenter: '#241C0D',
     skyMid: '#0B0C12',
     skyEdge: '#040406',
     aurora1: 'rgba(212, 175, 55, 0.24)',
-    aurora2: 'rgba(253, 230, 138, 0.14)',
+    aurora2: 'rgba(253, 230, 138, 0.15)',
     rayColor: 'rgba(253, 230, 138, 0.16)',
     ringColor: 'rgba(212, 175, 55, 0.22)',
-    bokehColor: 'rgba(212, 175, 55, 0.12)',
+    bokehColor: 'rgba(212, 175, 55, 0.13)',
     particlePrimary: [253, 230, 138],
-    particleSecondary: [226, 232, 240],
+    particleSecondary: [248, 250, 252],
     fireworkPalette: ['#FDE68A', '#D4AF37', '#E2E8F0', '#FFFBEB'],
     glowHex: '#D4AF37',
+    earlyExcitement:
+      'Ahead of December 25th, I could not wait another moment to express my deepest respect and appreciation—please accept this early Christmas monument commissioned in your honor.',
+    inviteHeadline: 'An Early Sovereign Christmas Tribute In Your Honor',
   },
 };
 
 function getRelationshipTheme(rel) {
   return RELATIONSHIP_THEMES[rel] || RELATIONSHIP_THEMES['Lover / Soulmate'];
+}
+
+function getChristmasClock(now = new Date()) {
+  const year = now.getFullYear();
+  const xmasStart = new Date(year, 11, 25, 0, 0, 0);
+  const xmasEnd = new Date(year, 11, 26, 23, 59, 59);
+
+  if (now < xmasStart) {
+    const diffMs = xmasStart.getTime() - now.getTime();
+    const days = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+    const hours = Math.floor((diffMs / (1000 * 60 * 60)) % 24);
+    const minutes = Math.floor((diffMs / (1000 * 60)) % 60);
+    const seconds = Math.floor((diffMs / 1000) % 60);
+    return {
+      isBefore: true,
+      isChristmasDay: false,
+      days,
+      hours,
+      minutes,
+      seconds,
+      badgeText: `${days}d ${String(hours).padStart(2, '0')}h ${String(minutes).padStart(2, '0')}m ${String(seconds).padStart(2, '0')}s until Christmas Day`,
+    };
+  }
+
+  if (now <= xmasEnd) {
+    return {
+      isBefore: false,
+      isChristmasDay: true,
+      days: 0,
+      hours: 0,
+      minutes: 0,
+      seconds: 0,
+      badgeText: 'December 25 • Christmas Day Has Arrived',
+    };
+  }
+
+  return {
+    isBefore: false,
+    isChristmasDay: false,
+    days: 0,
+    hours: 0,
+    minutes: 0,
+    seconds: 0,
+    badgeText: `Yuletide ${year} • Eternal Keepsake Edition`,
+  };
 }
 
 const STAR_DEDICATIONS = [
@@ -245,7 +307,7 @@ function getTierConfig(amountUsd) {
       badgeBg: 'rgba(16, 185, 129, 0.16)',
       borderColor: 'rgba(16, 185, 129, 0.45)',
       sealLabel: 'Emerald & Champagne Crest',
-      visualDesc: 'Northern Lights Ribbons + Stardust Particles + Celesta & String Pad',
+      visualDesc: 'Northern Lights Ribbons + Crystalline Snowfall + Celesta & String Pad',
     };
   }
   return {
@@ -256,7 +318,7 @@ function getTierConfig(amountUsd) {
     badgeBg: 'rgba(212, 175, 55, 0.16)',
     borderColor: 'rgba(212, 175, 55, 0.45)',
     sealLabel: 'Embossed 24K Gold Wax Seal',
-    visualDesc: '24K Gold Snowfall + Candlelight Bokeh + Solo Celesta Chimes',
+    visualDesc: '24K Gold Snowfall + Christmas North Star + Solo Celesta Chimes',
   };
 }
 
@@ -274,12 +336,44 @@ function getInitials(recipient, sender) {
   return `${r} ✦ ${s}`;
 }
 
+function buildLuxuryInvitationText({
+  recipientName,
+  senderName,
+  relationship,
+  starAlignment,
+  serialId,
+  shareUrl,
+  isBeforeChristmas,
+}) {
+  const theme = getRelationshipTheme(relationship);
+  const excitementLine = isBeforeChristmas
+    ? `✨ "${theme.earlyExcitement}"`
+    : `🎄 "Merry Christmas! May this bespoke celestial monument shine for you forever."`;
+
+  return [
+    `🎄✨ *ÉTOILE PRIVÉE • PRIVATE CHRISTMAS MONUMENT* ✨🎄`,
+    ``,
+    `For *${recipientName}* — From *${senderName}*`,
+    `✦ *${theme.inviteHeadline}*`,
+    starAlignment ? `✦ Star Dedication: *${starAlignment}*` : null,
+    serialId ? `✦ Verified Vault Deed: *#${serialId}*` : null,
+    ``,
+    excitementLine,
+    ``,
+    `Tap below to break the 24K Gold Wax Seal & unveil your private Christmas experience:`,
+    `${shareUrl}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
 function CelestialStageCanvas({
   tier,
   relationship,
   recipientName,
   senderName,
   burstTrigger,
+  wishTrigger = 0,
   onCanvasTap,
   showMonogram = true,
 }) {
@@ -330,6 +424,21 @@ function CelestialStageCanvas({
   }, [burstTrigger, spawnFirework]);
 
   useEffect(() => {
+    if (wishTrigger > 0) {
+      const { w, h } = sizeRef.current;
+      meteorsRef.current.push({
+        x: w * 0.12,
+        y: h * 0.18,
+        vx: 8.5,
+        vy: 2.6,
+        life: 1.35,
+        isWish: true,
+      });
+      spawnFirework(w * 0.5, h * 0.2, w, h);
+    }
+  }, [wishTrigger, spawnFirework]);
+
+  useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d', { alpha: false });
@@ -358,32 +467,32 @@ function CelestialStageCanvas({
     const isMobInit = window.innerWidth < 768;
     const particleCount = isMobInit
       ? tier === 1
-        ? 70
+        ? 75
         : tier === 2
-        ? 100
+        ? 105
         : tier === 3
-        ? 125
-        : 150
+        ? 130
+        : 155
       : tier === 1
-      ? 120
+      ? 125
       : tier === 2
-      ? 185
+      ? 190
       : tier === 3
-      ? 240
-      : 290;
+      ? 245
+      : 295;
 
-    particlesRef.current = Array.from({ length: particleCount }, () => ({
+    particlesRef.current = Array.from({ length: particleCount }, (_, idx) => ({
       x: Math.random(),
       y: Math.random(),
-      r: 1.0 + Math.random() * 2.3,
+      r: 1.1 + Math.random() * 2.4,
       vy: 0.00045 + Math.random() * 0.0012,
       vx: (Math.random() - 0.5) * 0.0005,
       phase: Math.random() * Math.PI * 2,
-      primary: Math.random() > 0.35,
+      primary: idx % 2 === 0,
+      isSnowflake: idx % 3 === 0,
     }));
 
-    // Floating soft bokeh orbs in corners & edges to enrich background depth
-    const bokehCount = isMobInit ? 6 : 11;
+    const bokehCount = isMobInit ? 7 : 12;
     bokehOrbsRef.current = Array.from({ length: bokehCount }, (_, idx) => ({
       x: idx % 2 === 0 ? Math.random() * 0.28 : 0.72 + Math.random() * 0.28,
       y: Math.random(),
@@ -413,15 +522,22 @@ function CelestialStageCanvas({
       ctx.save();
       ctx.scale(dpr, dpr);
 
-      // 1. Relationship-Driven Deep Velvet Night Sky
-      const bgGrad = ctx.createRadialGradient(w * 0.5, h * 0.32, 20, w * 0.5, h * 0.5, Math.max(w, h) * 0.88);
+      // 1. Relationship-Driven Christmas Velvet Sky
+      const bgGrad = ctx.createRadialGradient(w * 0.5, h * 0.3, 20, w * 0.5, h * 0.5, Math.max(w, h) * 0.88);
       bgGrad.addColorStop(0, relTheme.skyCenter);
       bgGrad.addColorStop(0.58, relTheme.skyMid);
       bgGrad.addColorStop(1, relTheme.skyEdge);
       ctx.fillStyle = bgGrad;
       ctx.fillRect(0, 0, w, h);
 
-      // 2. Rotating Celestial Astrolabe Orbital Rings (Adds architectural luxury around the card)
+      // 2. Warm Christmas Candlelight Horizon Glow at Bottom
+      const horizonGrad = ctx.createLinearGradient(0, h * 0.76, 0, h);
+      horizonGrad.addColorStop(0, 'rgba(212, 175, 55, 0)');
+      horizonGrad.addColorStop(1, 'rgba(212, 175, 55, 0.11)');
+      ctx.fillStyle = horizonGrad;
+      ctx.fillRect(0, h * 0.76, w, h * 0.24);
+
+      // 3. Rotating Celestial Astrolabe Orbital Rings
       ctx.save();
       ctx.translate(w * 0.5, h * 0.5);
       const baseRadius = Math.min(w, h) * 0.43;
@@ -441,7 +557,6 @@ function CelestialStageCanvas({
       ctx.setLineDash([]);
       ctx.restore();
 
-      // Cardinal star ticks on outer orbital ring
       for (let t = 0; t < 12; t++) {
         const ang = (Math.PI * 2 * t) / 12 + frame * 0.0008;
         const r1 = baseRadius * 0.97;
@@ -453,7 +568,7 @@ function CelestialStageCanvas({
       }
       ctx.restore();
 
-      // 3. Soft Ambient Bokeh Orbs in Outer Margins
+      // 4. Soft Ambient Bokeh Orbs
       bokehOrbsRef.current.forEach((orb) => {
         orb.y += orb.vy;
         if (orb.y < -0.1) orb.y = 1.1;
@@ -471,7 +586,7 @@ function CelestialStageCanvas({
       });
       ctx.globalAlpha = 1;
 
-      // 4. Relationship-Tinted Aurora Ribbons (Tier 2+)
+      // 5. Relationship-Tinted Aurora Ribbons (Tier 2+)
       if (tier >= 2) {
         const stepX = isMobile ? 36 : 24;
         for (let band = 0; band < 3; band++) {
@@ -496,7 +611,7 @@ function CelestialStageCanvas({
         }
       }
 
-      // 5. Prismatic Light Rays (Tier 3+)
+      // 6. Prismatic Light Rays (Tier 3+)
       if (tier >= 3) {
         ctx.save();
         ctx.translate(w * 0.5, h * 0.36);
@@ -521,7 +636,7 @@ function CelestialStageCanvas({
         ctx.restore();
       }
 
-      // 6. Constellation Lines & 4-Point Anchor Stars
+      // 7. Constellation Lines & 4-Point Anchor Stars
       const cStars = constellationRef.current;
       ctx.strokeStyle = relTheme.ringColor;
       ctx.lineWidth = 1;
@@ -543,7 +658,7 @@ function CelestialStageCanvas({
         ctx.fillStyle = `rgba(${relTheme.particlePrimary.join(',')}, ${0.16 * pulse})`;
         ctx.fill();
 
-        ctx.strokeStyle = `rgba(255, 251, 235, ${0.8 * pulse})`;
+        ctx.strokeStyle = `rgba(255, 251, 235, ${0.82 * pulse})`;
         ctx.lineWidth = 1.25;
         ctx.beginPath();
         ctx.moveTo(sx - st.r * 2.8, sy);
@@ -553,7 +668,7 @@ function CelestialStageCanvas({
         ctx.stroke();
       });
 
-      // 7. Eternity Constellation Monogram in Upper Sky (Tier 4, Main Stage)
+      // 8. Eternity Constellation Monogram in Upper Sky (Tier 4, Main Stage)
       if (tier >= 4 && showMonogram) {
         const emblem = getInitials(recipientName, senderName);
         ctx.save();
@@ -583,29 +698,31 @@ function CelestialStageCanvas({
         spawnFirework(undefined, undefined, w, h);
       }
 
-      // 8. Shooting Meteors
+      // 9. Shooting Meteors & Christmas Wish Stars
       meteorsRef.current = meteorsRef.current.filter((m) => m.life > 0.02);
       meteorsRef.current.forEach((m) => {
         m.x += m.vx;
         m.y += m.vy;
-        m.life *= 0.94;
-        const grad = ctx.createLinearGradient(m.x, m.y, m.x - m.vx * 10, m.y - m.vy * 10);
-        grad.addColorStop(0, `rgba(${relTheme.particlePrimary.join(',')}, ${m.life})`);
+        m.life *= m.isWish ? 0.965 : 0.94;
+        const tailMult = m.isWish ? 16 : 10;
+        const grad = ctx.createLinearGradient(m.x, m.y, m.x - m.vx * tailMult, m.y - m.vy * tailMult);
+        grad.addColorStop(0, `rgba(255, 251, 235, ${Math.min(1, m.life)})`);
+        grad.addColorStop(0.4, `rgba(253, 230, 138, ${Math.min(0.8, m.life * 0.8)})`);
         grad.addColorStop(1, 'rgba(253, 230, 138, 0)');
         ctx.strokeStyle = grad;
-        ctx.lineWidth = 2;
+        ctx.lineWidth = m.isWish ? 3 : 2;
         ctx.beginPath();
         ctx.moveTo(m.x, m.y);
-        ctx.lineTo(m.x - m.vx * 10, m.y - m.vy * 10);
+        ctx.lineTo(m.x - m.vx * tailMult, m.y - m.vy * tailMult);
         ctx.stroke();
       });
 
-      // 9. Relationship-Colored Stardust & Embers
+      // 10. Crystalline Christmas Snowfall & Golden Embers
       const [pR, pG, pB] = relTheme.particlePrimary;
       const [sR, sG, sB] = relTheme.particleSecondary;
       particlesRef.current.forEach((p) => {
         p.y += p.vy;
-        p.x += p.vx + Math.sin(frame * 0.015 + p.phase) * 0.0003;
+        p.x += p.vx + Math.sin(frame * 0.015 + p.phase) * 0.00035;
         if (p.y > 1) {
           p.y = -0.02;
           p.x = Math.random();
@@ -616,15 +733,29 @@ function CelestialStageCanvas({
         const px = p.x * w;
         const py = p.y * h;
         const twinkle = 0.55 + Math.sin(frame * 0.05 + p.phase) * 0.45;
-        ctx.beginPath();
-        ctx.arc(px, py, p.r, 0, Math.PI * 2);
-        ctx.fillStyle = p.primary
-          ? `rgba(${pR}, ${pG}, ${pB}, ${twinkle})`
-          : `rgba(${sR}, ${sG}, ${sB}, ${twinkle * 0.92})`;
-        ctx.fill();
+
+        if (p.isSnowflake && p.r > 2.2) {
+          // Delicate 6-point winter snow crystal
+          ctx.strokeStyle = `rgba(255, 252, 245, ${twinkle * 0.85})`;
+          ctx.lineWidth = 1;
+          const arm = p.r * 1.45;
+          ctx.beginPath();
+          ctx.moveTo(px - arm, py);
+          ctx.lineTo(px + arm, py);
+          ctx.moveTo(px, py - arm);
+          ctx.lineTo(px, py + arm);
+          ctx.stroke();
+        } else {
+          ctx.beginPath();
+          ctx.arc(px, py, p.r, 0, Math.PI * 2);
+          ctx.fillStyle = p.primary
+            ? `rgba(${pR}, ${pG}, ${pB}, ${twinkle})`
+            : `rgba(${sR}, ${sG}, ${sB}, ${twinkle * 0.92})`;
+          ctx.fill();
+        }
       });
 
-      // 10. GPU-Friendly Dual-Layer Radial Fireworks
+      // 11. GPU-Friendly Dual-Layer Radial Fireworks
       fireworksRef.current = fireworksRef.current.filter((fw) => fw.alpha > 0.03);
       fireworksRef.current.forEach((fw) => {
         fw.x += fw.vx;
@@ -672,7 +803,7 @@ function CelestialStageCanvas({
     <canvas
       ref={canvasRef}
       onClick={handleTap}
-      title="Tap anywhere on the night sky to launch fireworks"
+      title="Tap anywhere on the Christmas night sky to launch fireworks"
       className="absolute inset-0 w-full h-full cursor-pointer touch-manipulation"
     />
   );
@@ -682,6 +813,15 @@ export default function App() {
   const tributeToken = useMemo(() => {
     const params = new URLSearchParams(window.location.search);
     return params.get('tribute')?.trim() || '';
+  }, []);
+
+  const [xmasClock, setXmasClock] = useState(() => getChristmasClock(new Date()));
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setXmasClock(getChristmasClock(new Date()));
+    }, 1000);
+    return () => clearInterval(timer);
   }, []);
 
   const [verifying, setVerifying] = useState(Boolean(tributeToken));
@@ -708,8 +848,11 @@ export default function App() {
   const [processingPayment, setProcessingPayment] = useState(false);
   const [paymentError, setPaymentError] = useState('');
   const [settledData, setSettledData] = useState(null);
+  const [copiedInvite, setCopiedInvite] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [burstTrigger, setBurstTrigger] = useState(0);
+  const [wishTrigger, setWishTrigger] = useState(0);
+  const [wishGranted, setWishGranted] = useState(false);
   const [activePolicyModal, setActivePolicyModal] = useState(null);
 
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
@@ -905,6 +1048,13 @@ export default function App() {
     }
   };
 
+  const handleTriggerWish = () => {
+    setWishTrigger((n) => n + 1);
+    setWishGranted(true);
+    playSealFlourish();
+    setTimeout(() => setWishGranted(false), 4500);
+  };
+
   const handleSelectRelationship = (relId) => {
     setRelationship(relId);
     const list = POETIC_TRIBUTES[relId] || POETIC_TRIBUTES['Lover / Soulmate'];
@@ -994,7 +1144,7 @@ export default function App() {
         amount: orderData.amount_subunits,
         currency: orderData.currency,
         name: 'Étoile Privée',
-        description: `Bespoke Celestial Monument (${formatUsd(enforcedUsd)})`,
+        description: `Bespoke Christmas Monument (${formatUsd(enforcedUsd)})`,
         order_id: orderData.order_id,
         theme: { color: '#D4AF37' },
         prefill: {
@@ -1101,7 +1251,7 @@ export default function App() {
     ctx.fillStyle = '#D4AF37';
     ctx.font = '600 20px system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('ÉTOILE PRIVÉE  •  VERIFIED MONUMENT OF DEVOTION', 540, 178);
+    ctx.fillText('ÉTOILE PRIVÉE  •  VERIFIED CHRISTMAS MONUMENT', 540, 178);
 
     ctx.fillStyle = tInfo.accent;
     ctx.font = '600 17px system-ui, sans-serif';
@@ -1178,21 +1328,24 @@ export default function App() {
     link.click();
   };
 
-  const handleCopyShareUrl = (url) => {
-    navigator.clipboard.writeText(url);
-    setCopiedLink(true);
-    setTimeout(() => setCopiedLink(false), 3000);
+  const handleCopyText = (text, setFlag) => {
+    navigator.clipboard.writeText(text);
+    setFlag(true);
+    setTimeout(() => setFlag(false), 3000);
   };
 
+  // =========================================================================
+  // RECIPIENT VAULT & UNBOXING VIEW (?tribute=TOKEN)
+  // =========================================================================
   if (tributeToken) {
     if (verifying) {
       return (
         <div className="min-h-[100dvh] bg-[#050507] text-[#FAF6EE] flex flex-col items-center justify-center p-6 text-center">
           <EtoileBrandLogo size={64} className="mb-5 animate-pulse" />
-          <p className="text-xs tracking-[0.28em] text-[#D4AF37] uppercase mb-2">Étoile Privée Vault</p>
+          <p className="text-xs tracking-[0.28em] text-[#D4AF37] uppercase mb-2">Étoile Privée Christmas Vault</p>
           <h1 className="text-2xl font-serif text-[#FAF6EE]">Verifying Cryptographic Settlement...</h1>
           <p className="text-sm text-[#FAF6EE]/60 mt-2 max-w-md">
-            Confirming Razorpay payment signature and serial authenticity before unlocking this monument.
+            Confirming Razorpay payment signature and serial authenticity before unveiling this Christmas monument.
           </p>
         </div>
       );
@@ -1222,6 +1375,8 @@ export default function App() {
       );
     }
 
+    const verifiedTheme = getRelationshipTheme(verifiedTribute.relationship);
+
     if (!vaultOpened) {
       return (
         <div className="min-h-[100dvh] bg-[#050507] text-[#FAF6EE] relative overflow-hidden flex items-center justify-center p-4 sm:p-6">
@@ -1233,11 +1388,12 @@ export default function App() {
             burstTrigger={0}
             showMonogram={false}
           />
-          <div className="relative z-10 max-w-lg w-full rounded-3xl border border-[#D4AF37]/45 bg-[#0A0B0F]/38 backdrop-blur-[6px] p-6 sm:p-10 text-center shadow-[0_0_80px_rgba(212,175,55,0.2)]">
-            <EtoileBrandLogo size={54} className="mx-auto mb-4" />
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-[#D4AF37]/45 bg-[#050507]/50 text-[#FDE68A] text-[11px] tracking-[0.2em] uppercase mb-5">
-              <ShieldCheck className="w-3.5 h-3.5 text-[#D4AF37]" />
-              Verified Vault • Serial #{verifiedTribute.serial_id}
+          <div className="relative z-10 max-w-lg w-full rounded-3xl border border-[#D4AF37]/45 bg-[#0A0B0F]/36 backdrop-blur-[6px] p-6 sm:p-10 text-center shadow-[0_0_80px_rgba(212,175,55,0.2)]">
+            <EtoileBrandLogo size={54} className="mx-auto mb-3" />
+
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-[#D4AF37]/45 bg-[#050507]/55 text-[#FDE68A] text-[10px] sm:text-[11px] tracking-[0.18em] uppercase mb-4">
+              <Clock className="w-3.5 h-3.5 text-[#D4AF37]" />
+              <span>{xmasClock.badgeText}</span>
             </div>
 
             <p className="text-xs tracking-[0.25em] text-[#FAF6EE]/85 uppercase mb-2 [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]">
@@ -1247,9 +1403,15 @@ export default function App() {
               {verifiedTribute.recipient_name}
             </h1>
             {verifiedTribute.nickname && (
-              <p className="text-base italic font-serif text-[#FDE68A] mb-5 [text-shadow:0_2px_10px_rgba(0,0,0,0.95)]">
+              <p className="text-base italic font-serif text-[#FDE68A] mb-4 [text-shadow:0_2px_10px_rgba(0,0,0,0.95)]">
                 “{verifiedTribute.nickname}”
               </p>
+            )}
+
+            {xmasClock.isBefore && (
+              <div className="mb-4 px-4 py-3 rounded-2xl border border-[#D4AF37]/35 bg-[#050507]/50 text-xs italic font-serif text-[#FDE68A] leading-relaxed">
+                “{verifiedTheme.earlyExcitement}”
+              </div>
             )}
 
             <button
@@ -1259,7 +1421,7 @@ export default function App() {
                 playSealFlourish();
                 startSymphony(tierInfo.tier);
               }}
-              className="group relative mx-auto my-5 w-32 h-32 sm:w-36 sm:h-36 rounded-full bg-gradient-to-br from-[#FDE68A] via-[#D4AF37] to-[#926F14] p-1 shadow-[0_0_50px_rgba(212,175,55,0.45)] active:scale-95 hover:scale-105 transition-transform cursor-pointer touch-manipulation"
+              className="group relative mx-auto my-4 w-32 h-32 sm:w-36 sm:h-36 rounded-full bg-gradient-to-br from-[#FDE68A] via-[#D4AF37] to-[#926F14] p-1 shadow-[0_0_50px_rgba(212,175,55,0.45)] active:scale-95 hover:scale-105 transition-transform cursor-pointer touch-manipulation"
             >
               <div className="w-full h-full rounded-full bg-[#120E07] border-2 border-[#FDE68A]/70 flex flex-col items-center justify-center px-3">
                 <Gem className="w-7 h-7 sm:w-8 sm:h-8 text-[#FDE68A] mb-1.5 group-hover:rotate-12 transition-transform" />
@@ -1270,8 +1432,8 @@ export default function App() {
             </button>
 
             <p className="text-xs text-[#FAF6EE]/85 [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]">
-              Commissioned by <span className="text-[#FAF6EE] font-medium">{verifiedTribute.sender_name}</span> •{' '}
-              {tierInfo.name}
+              Sent early by <span className="text-[#FAF6EE] font-medium">{verifiedTribute.sender_name}</span> • Serial #
+              {verifiedTribute.serial_id}
             </p>
           </div>
         </div>
@@ -1286,6 +1448,7 @@ export default function App() {
           recipientName={verifiedTribute.recipient_name}
           senderName={verifiedTribute.sender_name}
           burstTrigger={burstTrigger}
+          wishTrigger={wishTrigger}
         />
 
         <div className="relative z-10 max-w-4xl w-full mx-auto flex flex-wrap items-center justify-between gap-2.5">
@@ -1294,7 +1457,14 @@ export default function App() {
             <span>Serial #{verifiedTribute.serial_id}</span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={handleTriggerWish}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#D4AF37]/20 backdrop-blur-md border border-[#D4AF37]/60 text-xs text-[#FDE68A] hover:bg-[#D4AF37]/30 transition cursor-pointer touch-manipulation"
+            >
+              <Star className="w-3.5 h-3.5 text-[#FDE68A]" />
+              <span>Make a Christmas Wish</span>
+            </button>
             <button
               onClick={() => setBurstTrigger((n) => n + 1)}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#090A0F]/60 backdrop-blur-md border border-[#D4AF37]/40 text-xs text-[#FAF6EE] hover:border-[#D4AF37] transition cursor-pointer touch-manipulation"
@@ -1316,11 +1486,14 @@ export default function App() {
           </div>
         </div>
 
-        <div className="relative z-10 max-w-2xl w-full mx-auto my-6 sm:my-8 rounded-3xl border border-[#D4AF37]/45 bg-[#07080C]/30 backdrop-blur-[5px] p-6 sm:p-10 text-center shadow-[0_0_80px_rgba(0,0,0,0.6)]">
+        <div className="relative z-10 max-w-2xl w-full mx-auto my-6 sm:my-8 rounded-3xl border border-[#D4AF37]/45 bg-[#07080C]/28 backdrop-blur-[5px] p-6 sm:p-10 text-center shadow-[0_0_80px_rgba(0,0,0,0.6)]">
           <EtoileBrandLogo size={44} className="mx-auto mb-3" />
-          <p className="text-[11px] tracking-[0.26em] text-[#FDE68A] uppercase mb-2 [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]">
-            {tierInfo.code}
-          </p>
+
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#050507]/55 border border-[#D4AF37]/40 text-[10px] tracking-[0.18em] text-[#FDE68A] uppercase mb-3">
+            <Clock className="w-3 h-3 text-[#D4AF37]" />
+            <span>{xmasClock.badgeText}</span>
+          </div>
+
           <h1 className="text-2xl sm:text-5xl font-serif text-[#FAF6EE] mb-2 [text-shadow:0_2px_14px_rgba(0,0,0,0.98)]">
             Merry Christmas, {verifiedTribute.recipient_name}
           </h1>
@@ -1333,6 +1506,18 @@ export default function App() {
             <p className="text-[11px] tracking-wider uppercase text-[#FDE68A]/90 mb-4 [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]">
               {verifiedTribute.memory_note}
             </p>
+          )}
+
+          {xmasClock.isBefore && (
+            <div className="max-w-lg mx-auto mb-5 px-4 py-2.5 rounded-xl border border-[#D4AF37]/35 bg-[#050507]/45 text-xs italic font-serif text-[#FDE68A] [text-shadow:0_1px_6px_rgba(0,0,0,0.95)]">
+              “{verifiedTheme.earlyExcitement}”
+            </div>
+          )}
+
+          {wishGranted && (
+            <div className="max-w-md mx-auto mb-4 px-4 py-2 rounded-full border border-emerald-400/50 bg-emerald-500/20 text-xs text-emerald-200 animate-pulse">
+              ✦ Your Christmas wish has been cast into the {verifiedTheme.atmosphereName} sky!
+            </div>
           )}
 
           <div className="h-px w-36 bg-gradient-to-r from-transparent via-[#D4AF37]/75 to-transparent mx-auto my-4" />
@@ -1371,11 +1556,26 @@ export default function App() {
         </div>
 
         <div className="relative z-10 text-center text-[11px] text-[#FAF6EE]/70 [text-shadow:0_1px_6px_rgba(0,0,0,0.9)]">
-          Étoile Privée • Cryptographically Verified Monument of Devotion
+          Étoile Privée • Cryptographically Verified Christmas Monument
         </div>
       </div>
     );
   }
+
+  // =========================================================================
+  // MAIN ATELIER CREATOR & CHECKOUT VIEW
+  // =========================================================================
+  const settledInvitationMessage = settledData
+    ? buildLuxuryInvitationText({
+        recipientName: settledData.recipient_name,
+        senderName: settledData.sender_name,
+        relationship: settledData.relationship,
+        starAlignment: settledData.star_alignment,
+        serialId: settledData.serial_id,
+        shareUrl: settledData.share_url,
+        isBeforeChristmas: xmasClock.isBefore,
+      })
+    : '';
 
   return (
     <div className="min-h-[100dvh] bg-[#050507] text-[#FAF6EE] flex flex-col overflow-x-hidden">
@@ -1388,7 +1588,7 @@ export default function App() {
                 Étoile Privée
               </span>
               <span className="text-[9px] sm:text-[10px] tracking-[0.2em] text-[#D4AF37] uppercase block truncate mt-1">
-                Haute-Couture Digital Monuments
+                Haute-Couture Christmas Monuments
               </span>
             </div>
           </div>
@@ -1424,28 +1624,30 @@ export default function App() {
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 md:px-8 py-5 sm:py-6">
         <div className="mb-5 sm:mb-6 rounded-2xl border border-[#D4AF37]/25 bg-gradient-to-r from-[#0C0D12] via-[#13100A] to-[#0C0D12] px-4 sm:px-5 py-3.5 sm:py-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
           <div>
-            <p className="text-[10px] tracking-[0.24em] text-[#D4AF37] uppercase font-semibold">
-              By Private Commission Only • Cryptographically Minted
+            <p className="text-[10px] tracking-[0.24em] text-[#D4AF37] uppercase font-semibold flex items-center gap-1.5">
+              <Clock className="w-3 h-3" />
+              <span>{xmasClock.badgeText}</span>
             </p>
             <h1 className="text-base sm:text-xl font-serif text-[#FAF6EE] mt-0.5">
-              Turn Your Devotion Into an Eternal Celestial Monument Worthy of Remembering Forever
+              Turn Your Devotion Into an Eternal Christmas Monument Worthy of Remembering Forever
             </h1>
           </div>
           <span className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-amber-500/35 bg-amber-500/10 text-amber-200 text-[11px] sm:text-xs">
             <Lock className="w-3.5 h-3.5 text-[#D4AF37]" />
-            Share Link &amp; 24K PNG Locked Until Settlement
+            Rich Christmas Invite &amp; 24K PNG Unlock on Settlement
           </span>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <section className="lg:col-span-7 flex flex-col gap-4">
-            <div className="relative rounded-3xl border border-[#D4AF37]/35 bg-[#090A0F] overflow-hidden min-h-[540px] sm:min-h-[640px] flex flex-col justify-between p-4 sm:p-8 shadow-[0_0_70px_rgba(212,175,55,0.12)]">
+            <div className="relative rounded-3xl border border-[#D4AF37]/35 bg-[#090A0F] overflow-hidden min-h-[550px] sm:min-h-[650px] flex flex-col justify-between p-4 sm:p-8 shadow-[0_0_70px_rgba(212,175,55,0.12)]">
               <CelestialStageCanvas
                 tier={tierInfo.tier}
                 relationship={relationship}
                 recipientName={recipientName}
                 senderName={senderName}
                 burstTrigger={burstTrigger}
+                wishTrigger={wishTrigger}
               />
 
               <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
@@ -1472,13 +1674,22 @@ export default function App() {
                   </span>
                 </div>
 
-                <button
-                  onClick={() => setBurstTrigger((n) => n + 1)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0C0D12]/65 backdrop-blur-sm border border-[#D4AF37]/40 text-xs text-[#FAF6EE] hover:border-[#D4AF37] transition cursor-pointer touch-manipulation"
-                >
-                  <Flame className="w-3.5 h-3.5 text-[#D4AF37]" />
-                  Test Fireworks
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    onClick={handleTriggerWish}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#D4AF37]/20 backdrop-blur-sm border border-[#D4AF37]/50 text-xs text-[#FDE68A] hover:bg-[#D4AF37]/30 transition cursor-pointer touch-manipulation"
+                  >
+                    <Star className="w-3 h-3 text-[#FDE68A]" />
+                    <span>Wish Star</span>
+                  </button>
+                  <button
+                    onClick={() => setBurstTrigger((n) => n + 1)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#0C0D12]/65 backdrop-blur-sm border border-[#D4AF37]/40 text-xs text-[#FAF6EE] hover:border-[#D4AF37] transition cursor-pointer touch-manipulation"
+                  >
+                    <Flame className="w-3.5 h-3.5 text-[#D4AF37]" />
+                    <span>Fireworks</span>
+                  </button>
+                </div>
               </div>
 
               <div
@@ -1504,6 +1715,12 @@ export default function App() {
                   {nickname && (
                     <p className="text-sm italic font-serif text-[#FDE68A] mb-3 [text-shadow:0_2px_10px_rgba(0,0,0,0.95)]">
                       “{nickname}”
+                    </p>
+                  )}
+
+                  {xmasClock.isBefore && (
+                    <p className="text-[11px] italic font-serif text-[#FDE68A]/95 bg-[#050507]/45 border border-[#D4AF37]/30 rounded-xl px-3 py-2 my-3 [text-shadow:0_1px_6px_rgba(0,0,0,0.95)]">
+                      “{activeRelTheme.earlyExcitement}”
                     </p>
                   )}
 
@@ -1542,13 +1759,13 @@ export default function App() {
             <div className="rounded-2xl border border-[#D4AF37]/30 bg-[#0C0D12] p-4 sm:p-6">
               <div className="flex items-center justify-between mb-4">
                 <span className="text-[11px] tracking-[0.22em] text-[#D4AF37] uppercase font-semibold">
-                  Act I • Devotion &amp; Celestial Provenance
+                  Act I • Devotion &amp; Christmas Atmosphere
                 </span>
                 <Feather className="w-4 h-4 text-[#D4AF37]" />
               </div>
 
               <label className="block text-xs text-[#FAF6EE]/70 mb-2">
-                Who is this tribute for? <span className="text-[#D4AF37]">(Changes Sky &amp; Atmosphere)</span>
+                Who is this tribute for? <span className="text-[#D4AF37]">(Sets Sky &amp; Early-Send Note)</span>
               </label>
               <div className="flex flex-wrap gap-1.5 mb-4">
                 {ARCHETYPES.map((arch) => (
@@ -1774,13 +1991,13 @@ export default function App() {
                 ) : (
                   <>
                     <CreditCard className="w-4 h-4" />
-                    Settle {formatUsd(clampUsd(amountUsd))} via Razorpay &amp; Unlock Link
+                    Settle {formatUsd(clampUsd(amountUsd))} via Razorpay &amp; Unlock Invite
                   </>
                 )}
               </button>
 
               <p className="text-[11px] text-center text-[#FAF6EE]/55 mt-2.5">
-                Shareable recipient link &amp; 24K Keepsake PNG unlock strictly after verified Razorpay capture.
+                Bespoke Christmas invitation, recipient vault link &amp; 24K PNG unlock upon Razorpay capture.
               </p>
             </div>
           </section>
@@ -1800,16 +2017,16 @@ export default function App() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-10">
             {[
               {
-                icon: ShieldCheck,
+                icon: Send,
                 num: '01',
-                title: 'Cryptographic Serial Deed',
-                desc: 'Minted only upon verified Razorpay signature with a permanent #EP-XXXX serial number and private vault URL.',
+                title: 'Bespoke Christmas Invite',
+                desc: 'A rich, relationship-tailored invitation with an early-excitement note when sent before Dec 25 plus a verified vault key.',
               },
               {
                 icon: Sparkles,
                 num: '02',
-                title: 'Relationship Celestial Stage',
-                desc: 'Bespoke night-sky palette, aurora ribbons, astrolabe rings, and fireworks tailored to your relationship and tier.',
+                title: 'Interactive Christmas Sky',
+                desc: 'Crystalline snowfall, relationship aurora waves, astrolabe star rings, fireworks, and a Make-a-Wish shooting star.',
               },
               {
                 icon: Volume2,
@@ -1850,7 +2067,7 @@ export default function App() {
                 val: 1000,
                 title: 'Sovereign Gold',
                 color: '#D4AF37',
-                perks: ['Relationship Sky & Bokeh', 'Embossed Gold Wax Seal', 'Solo Celesta Chimes', '24K Collector PNG'],
+                perks: ['Christmas Snowfall & Bokeh', 'Embossed Gold Wax Seal', 'Solo Celesta Chimes', '24K Collector PNG'],
               },
               {
                 price: '$2,000',
@@ -1941,28 +2158,35 @@ export default function App() {
               </div>
             </div>
 
-            <div className="relative flex-1 min-h-[470px] sm:min-h-[520px] overflow-y-auto flex items-center justify-center p-4 sm:p-6 text-center">
+            <div className="relative flex-1 min-h-[480px] sm:min-h-[540px] overflow-y-auto flex items-center justify-center p-4 sm:p-6 text-center">
               <CelestialStageCanvas
                 tier={tierInfo.tier}
                 relationship={relationship}
                 recipientName={recipientName}
                 senderName={senderName}
                 burstTrigger={burstTrigger}
+                wishTrigger={wishTrigger}
                 showMonogram={false}
               />
 
               {!previewSealBroken ? (
                 <div className="relative z-10 max-w-md w-full rounded-2xl border border-[#D4AF37]/45 bg-[#0A0B0F]/34 backdrop-blur-[5px] p-5 sm:p-7">
                   <EtoileBrandLogo size={46} className="mx-auto mb-3" />
-                  <p className="text-[10px] tracking-[0.25em] text-[#FDE68A] uppercase mb-1 [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]">
-                    {starAlignment}
+                  <p className="text-[10px] tracking-[0.2em] text-[#FDE68A] uppercase mb-1 [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]">
+                    {xmasClock.badgeText}
                   </p>
                   <h3 className="text-2xl sm:text-3xl font-serif text-[#FAF6EE] mb-1 [text-shadow:0_2px_12px_rgba(0,0,0,0.98)]">
                     {recipientName || 'Recipient'}
                   </h3>
                   {nickname && (
-                    <p className="text-sm italic font-serif text-[#FDE68A] mb-4 [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]">
+                    <p className="text-sm italic font-serif text-[#FDE68A] mb-3 [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]">
                       “{nickname}”
+                    </p>
+                  )}
+
+                  {xmasClock.isBefore && (
+                    <p className="text-xs italic font-serif text-[#FDE68A] bg-[#050507]/45 border border-[#D4AF37]/30 rounded-xl px-3 py-2 mb-3">
+                      “{activeRelTheme.earlyExcitement}”
                     </p>
                   )}
 
@@ -1984,18 +2208,28 @@ export default function App() {
                     </div>
                   </button>
                   <p className="text-xs text-[#FAF6EE]/85 mt-2 [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]">
-                    Experience how {recipientName || 'your recipient'} unveils your tribute.
+                    Experience how {recipientName || 'your recipient'} unveils your early Christmas tribute.
                   </p>
                 </div>
               ) : (
                 <div className="relative z-10 max-w-md w-full rounded-2xl border border-[#D4AF37]/45 bg-[#07080C]/28 backdrop-blur-[5px] p-5 sm:p-7">
-                  <p className="text-[10px] tracking-[0.25em] text-[#FDE68A] uppercase mb-1 [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]">
-                    {tierInfo.code}
-                  </p>
+                  <div className="flex items-center justify-center gap-2 mb-2">
+                    <span className="text-[10px] tracking-[0.22em] text-[#FDE68A] uppercase [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]">
+                      {tierInfo.code}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleTriggerWish}
+                      className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#D4AF37]/25 border border-[#D4AF37]/50 text-[10px] text-[#FDE68A] cursor-pointer"
+                    >
+                      <Star className="w-2.5 h-2.5" />
+                      Wish Star
+                    </button>
+                  </div>
                   <h3 className="text-2xl sm:text-3xl font-serif text-[#FAF6EE] mb-3 [text-shadow:0_2px_12px_rgba(0,0,0,0.98)]">
                     Merry Christmas, {recipientName || 'Recipient'}
                   </h3>
-                  <p className="text-sm sm:text-base font-serif italic text-[#FAF6EE] leading-relaxed mb-5 [text-shadow:0_2px_12px_rgba(0,0,0,0.98)]">
+                  <p className="text-sm sm:text-base font-serif italic text-[#FAF6EE] leading-relaxed mb-4 [text-shadow:0_2px_12px_rgba(0,0,0,0.98)]">
                     “{message}”
                   </p>
                   <p className="text-sm font-serif text-[#FDE68A] mb-5 [text-shadow:0_2px_10px_rgba(0,0,0,0.98)]">
@@ -2010,7 +2244,7 @@ export default function App() {
                     }}
                     className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-[#FDE68A] via-[#D4AF37] to-[#B8860B] text-[#050507] font-bold text-xs uppercase tracking-wider cursor-pointer touch-manipulation"
                   >
-                    Settle {formatUsd(clampUsd(amountUsd))} to Mint Real Link &amp; PNG
+                    Settle {formatUsd(clampUsd(amountUsd))} to Mint Real Invite &amp; PNG
                   </button>
                 </div>
               )}
@@ -2019,8 +2253,9 @@ export default function App() {
         </div>
       )}
 
+      {/* Post-Payment Rich Christmas Invitation & Share Modal */}
       {settledData && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
           <div className="max-w-lg w-full max-h-[92dvh] overflow-y-auto rounded-3xl border border-[#D4AF37]/60 bg-[#0B0C11] p-6 sm:p-8 text-center shadow-[0_0_90px_rgba(212,175,55,0.28)] relative">
             <button
               onClick={() => setSettledData(null)}
@@ -2035,36 +2270,54 @@ export default function App() {
               <Unlock className="w-3.5 h-3.5" />
               Payment Verified • Serial #{settledData.serial_id}
             </p>
-            <h3 className="text-2xl font-serif text-[#FAF6EE] mb-2">
-              Monument Minted for {settledData.recipient_name}
+            <h3 className="text-2xl font-serif text-[#FAF6EE] mb-1">
+              Christmas Monument Minted for {settledData.recipient_name}
             </h3>
-            <p className="text-xs text-[#FAF6EE]/70 mb-5">
-              Your {formatUsd(settledData.amount_usd)} tribute is cryptographically locked and ready to send.
+            <p className="text-xs text-[#FAF6EE]/70 mb-4">
+              {xmasClock.isBefore
+                ? 'Includes your personalized Pre-Christmas Excitement Message + Private Vault Link:'
+                : 'Your bespoke Christmas invitation and private vault link are ready:'}
             </p>
 
-            <div className="p-3 rounded-xl bg-[#06070A] border border-[#D4AF37]/30 flex items-center justify-between gap-2 mb-4">
-              <span className="text-xs text-[#FDE68A] truncate">{settledData.share_url}</span>
-              <button
-                onClick={() => handleCopyShareUrl(settledData.share_url)}
-                className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#D4AF37] text-[#050507] text-xs font-semibold cursor-pointer touch-manipulation"
-              >
-                {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                {copiedLink ? 'Copied' : 'Copy Link'}
-              </button>
+            {/* Rich Formatted Invitation Preview Box */}
+            <div className="text-left p-4 rounded-2xl bg-[#06070A] border border-[#D4AF37]/35 mb-4">
+              <p className="text-[10px] tracking-[0.2em] text-[#D4AF37] uppercase mb-2 font-semibold">
+                Bespoke Invitation Card (Ready to Send)
+              </p>
+              <pre className="whitespace-pre-wrap font-sans text-xs text-[#FAF6EE]/90 leading-relaxed">
+                {settledInvitationMessage}
+              </pre>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-3">
+              <button
+                type="button"
+                onClick={() => handleCopyText(settledInvitationMessage, setCopiedInvite)}
+                className="inline-flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-xl bg-gradient-to-r from-[#FDE68A] via-[#D4AF37] to-[#B8860B] text-[#050507] text-xs font-bold cursor-pointer touch-manipulation"
+              >
+                {copiedInvite ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                {copiedInvite ? 'Full Invite Copied!' : 'Copy Full Invite + Link'}
+              </button>
               <a
-                href={`https://wa.me/?text=${encodeURIComponent(
-                  `I commissioned a bespoke Christmas monument for you on Étoile Privée: ${settledData.share_url}`
-                )}`}
+                href={`https://wa.me/?text=${encodeURIComponent(settledInvitationMessage)}`}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-500 transition"
               >
                 <Share2 className="w-4 h-4" />
-                Send via WhatsApp
+                Send Invite on WhatsApp
               </a>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-3">
+              <button
+                type="button"
+                onClick={() => handleCopyText(settledData.share_url, setCopiedLink)}
+                className="inline-flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-xl border border-[#D4AF37]/40 bg-[#12141C] text-[#FDE68A] text-xs font-semibold hover:border-[#D4AF37] transition cursor-pointer touch-manipulation"
+              >
+                {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                {copiedLink ? 'Direct Link Copied' : 'Copy Direct Link Only'}
+              </button>
               <a
                 href={settledData.share_url}
                 target="_blank"
@@ -2072,9 +2325,28 @@ export default function App() {
                 className="inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-[#D4AF37]/45 bg-[#12141C] text-[#FDE68A] text-xs font-semibold hover:border-[#D4AF37] transition"
               >
                 <Crown className="w-4 h-4 text-[#D4AF37]" />
-                Open Recipient Unboxing
+                Open Recipient Vault
               </a>
             </div>
+
+            {typeof navigator !== 'undefined' && navigator.share && (
+              <button
+                type="button"
+                onClick={() =>
+                  navigator
+                    .share({
+                      title: `Étoile Privée — Christmas Monument for ${settledData.recipient_name}`,
+                      text: settledInvitationMessage,
+                      url: settledData.share_url,
+                    })
+                    .catch(() => {})
+                }
+                className="w-full mb-2.5 py-2.5 px-4 rounded-xl border border-[#D4AF37]/35 bg-[#0A0B10] text-[#FDE68A] text-xs font-medium flex items-center justify-center gap-2 hover:border-[#D4AF37] transition cursor-pointer touch-manipulation"
+              >
+                <Send className="w-3.5 h-3.5 text-[#D4AF37]" />
+                Share via iMessage / AirDrop / Instagram
+              </button>
+            )}
 
             <button
               onClick={() => handleDownloadKeepsake({ ...settledData, verified: true })}
