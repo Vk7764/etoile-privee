@@ -3,29 +3,22 @@ import {
   Crown,
   Sparkles,
   Gem,
-  Heart,
   ShieldCheck,
   Lock,
   Unlock,
-  Send,
   Copy,
   Check,
   Download,
-  Music,
   Volume2,
   VolumeX,
   Play,
   Pause,
-  Star,
   Gift,
   Wand2,
   Eye,
   EyeOff,
   CreditCard,
-  Award,
   Flame,
-  RefreshCw,
-  ChevronRight,
   X,
   Share2,
   Feather,
@@ -36,6 +29,8 @@ import {
 } from 'lucide-react';
 
 const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/$/, '');
+const MIN_USD = 1000;
+const MAX_USD = 5500;
 
 const ARCHETYPES = [
   { id: 'Lover / Soulmate', label: 'Lover / Soulmate', subtitle: 'Eternal romantic devotion' },
@@ -73,9 +68,14 @@ const POETIC_TRIBUTES = {
   ],
 };
 
+function clampUsd(val) {
+  const num = Math.floor(Number(val) || MIN_USD);
+  return Math.min(MAX_USD, Math.max(MIN_USD, num));
+}
+
 function getTierConfig(amountUsd) {
-  const amt = Math.max(1000, Number(amountUsd) || 1000);
-  if (amt >= 100000) {
+  const amt = Math.max(MIN_USD, Number(amountUsd) || MIN_USD);
+  if (amt >= 5000) {
     return {
       tier: 4,
       code: 'TIER IV • ETERNITY BESPOKE',
@@ -87,7 +87,7 @@ function getTierConfig(amountUsd) {
       visualDesc: 'Initials Star Constellation + Golden Meteor Shower + Full Spatial Symphony',
     };
   }
-  if (amt >= 25000) {
+  if (amt >= 3500) {
     return {
       tier: 3,
       code: 'TIER III • CELESTIAL DIAMOND',
@@ -99,7 +99,7 @@ function getTierConfig(amountUsd) {
       visualDesc: 'Prismatic Diamond Rays + Golden Fireworks + Grand Piano & Strings',
     };
   }
-  if (amt >= 5000) {
+  if (amt >= 2000) {
     return {
       tier: 2,
       code: 'TIER II • IMPERIAL AURORA',
@@ -128,7 +128,7 @@ function formatUsd(val) {
     style: 'currency',
     currency: 'USD',
     maximumFractionDigits: 0,
-  }).format(Math.max(1000, Number(val) || 1000));
+  }).format(Math.max(MIN_USD, Number(val) || MIN_USD));
 }
 
 function getInitials(recipient, sender) {
@@ -210,7 +210,6 @@ function CelestialStageCanvas({ tier, recipientName, senderName, burstTrigger, o
       const w = rect.width;
       const h = rect.height;
 
-      // Deep luxury night sky gradient
       const bgGrad = ctx.createRadialGradient(w * 0.5, h * 0.25, 20, w * 0.5, h * 0.5, Math.max(w, h) * 0.85);
       if (tier >= 4) {
         bgGrad.addColorStop(0, '#18140C');
@@ -232,7 +231,6 @@ function CelestialStageCanvas({ tier, recipientName, senderName, burstTrigger, o
       ctx.fillStyle = bgGrad;
       ctx.fillRect(0, 0, w, h);
 
-      // Tier II+ Northern Lights Aurora Ribbons
       if (tier >= 2) {
         for (let band = 0; band < 3; band++) {
           ctx.beginPath();
@@ -266,7 +264,6 @@ function CelestialStageCanvas({ tier, recipientName, senderName, burstTrigger, o
         }
       }
 
-      // Tier III+ Prismatic Diamond Rays
       if (tier >= 3) {
         ctx.save();
         ctx.translate(w * 0.5, h * 0.24);
@@ -291,7 +288,6 @@ function CelestialStageCanvas({ tier, recipientName, senderName, burstTrigger, o
         ctx.restore();
       }
 
-      // Tier IV Eternity Bespoke: Glowing Star Constellation of Initials
       if (tier >= 4) {
         const emblem = getInitials(recipientName, senderName);
         ctx.save();
@@ -309,7 +305,6 @@ function CelestialStageCanvas({ tier, recipientName, senderName, burstTrigger, o
         ctx.fillText('ETERNITY CONSTELLATION MONOGRAM', w * 0.5, h * 0.24 + 20);
         ctx.restore();
 
-        // Continuous golden meteor shower
         if (Math.random() < 0.045) {
           meteorsRef.current.push({
             x: Math.random() * w * 0.8,
@@ -321,12 +316,10 @@ function CelestialStageCanvas({ tier, recipientName, senderName, burstTrigger, o
         }
       }
 
-      // Auto fireworks for Tier III+
       if (tier >= 3 && frame % (tier >= 4 ? 95 : 140) === 0) {
         spawnFirework(undefined, undefined, w, h);
       }
 
-      // Update & draw meteors
       meteorsRef.current = meteorsRef.current.filter((m) => m.life > 0.02);
       meteorsRef.current.forEach((m) => {
         m.x += m.vx;
@@ -343,7 +336,6 @@ function CelestialStageCanvas({ tier, recipientName, senderName, burstTrigger, o
         ctx.stroke();
       });
 
-      // Snowfall & 24K Stardust particles
       particlesRef.current.forEach((p) => {
         p.y += p.vy;
         p.x += p.vx + Math.sin(frame * 0.015 + p.phase) * 0.0003;
@@ -365,7 +357,6 @@ function CelestialStageCanvas({ tier, recipientName, senderName, burstTrigger, o
         ctx.fill();
       });
 
-      // Update & draw firework bursts
       fireworksRef.current = fireworksRef.current.filter((fw) => fw.alpha > 0.02);
       fireworksRef.current.forEach((fw) => {
         fw.x += fw.vx;
@@ -409,19 +400,16 @@ function CelestialStageCanvas({ tier, recipientName, senderName, burstTrigger, o
 }
 
 export default function App() {
-  // Check ONLY for ?tribute=<token> (Zero URL-spoofing bypass)
   const tributeToken = useMemo(() => {
     const params = new URLSearchParams(window.location.search);
     return params.get('tribute')?.trim() || '';
   }, []);
 
-  // Verified Recipient State (when ?tribute= is present)
   const [verifying, setVerifying] = useState(Boolean(tributeToken));
   const [verifiedTribute, setVerifiedTribute] = useState(null);
   const [verifyError, setVerifyError] = useState('');
   const [vaultOpened, setVaultOpened] = useState(false);
 
-  // Creator Atelier State (Locked until Razorpay settlement)
   const [relationship, setRelationship] = useState('Lover / Soulmate');
   const [recipientName, setRecipientName] = useState('Elena');
   const [nickname, setNickname] = useState('My Safe Harbor');
@@ -429,10 +417,9 @@ export default function App() {
   const [memoryNote, setMemoryNote] = useState('Walking under the December lights when time stood still');
   const [message, setMessage] = useState(POETIC_TRIBUTES['Lover / Soulmate'][0]);
   const [tributeIdx, setTributeIdx] = useState(0);
-  const [amountUsd, setAmountUsd] = useState(5000);
+  const [amountUsd, setAmountUsd] = useState(2000);
   const [showAmount, setShowAmount] = useState(true);
 
-  // Payment & Post-Settlement State
   const [processingPayment, setProcessingPayment] = useState(false);
   const [paymentError, setPaymentError] = useState('');
   const [settledData, setSettledData] = useState(null);
@@ -440,7 +427,6 @@ export default function App() {
   const [burstTrigger, setBurstTrigger] = useState(0);
   const [activePolicyModal, setActivePolicyModal] = useState(null);
 
-  // Web Audio Symphony Synthesizer State
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
   const audioCtxRef = useRef(null);
   const audioTimerRef = useRef(null);
@@ -459,7 +445,6 @@ export default function App() {
 
   const tierInfo = useMemo(() => getTierConfig(activeData.amount_usd), [activeData.amount_usd]);
 
-  // Verify token with FastAPI backend when ?tribute= is present
   useEffect(() => {
     if (!tributeToken) return;
     let cancelled = false;
@@ -489,7 +474,6 @@ export default function App() {
     };
   }, [tributeToken]);
 
-  // Stop audio on unmount
   useEffect(() => {
     return () => {
       if (audioTimerRef.current) clearInterval(audioTimerRef.current);
@@ -508,7 +492,6 @@ export default function App() {
 
       if (audioTimerRef.current) clearInterval(audioTimerRef.current);
 
-      // Celesta & Harmonic Holiday Progression (Silent Night / Winter Chimes inspired)
       const notes = [523.25, 659.25, 783.99, 659.25, 587.33, 698.46, 880.0, 783.99, 659.25, 523.25, 587.33, 493.88];
       let step = 0;
 
@@ -517,7 +500,6 @@ export default function App() {
         const now = ctx.currentTime;
         const freq = notes[step % notes.length];
 
-        // Primary Celesta Bell
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
         osc.type = 'sine';
@@ -530,7 +512,6 @@ export default function App() {
         osc.start(now);
         osc.stop(now + 1.45);
 
-        // Tier II+ Warm Harmonic Pad
         if (tierLevel >= 2 && step % 2 === 0) {
           const pad = ctx.createOscillator();
           const padGain = ctx.createGain();
@@ -545,7 +526,6 @@ export default function App() {
           pad.stop(now + 2.25);
         }
 
-        // Tier III+ High Shimmer Chime
         if (tierLevel >= 3 && step % 3 === 0) {
           const chime = ctx.createOscillator();
           const chimeGain = ctx.createGain();
@@ -599,26 +579,9 @@ export default function App() {
     setMessage(`${prefix}${baseText}${suffix}`);
   };
 
-  const handleSliderChange = (e) => {
-    // Logarithmic mapping 0..1000 -> $1,000..$250,000
-    const raw = Number(e.target.value);
-    const minLog = Math.log(1000);
-    const maxLog = Math.log(250000);
-    const val = Math.round(Math.exp(minLog + (raw / 1000) * (maxLog - minLog)) / 100) * 100;
-    setAmountUsd(Math.max(1000, val));
-  };
-
-  const sliderValue = useMemo(() => {
-    const clamped = Math.min(250000, Math.max(1000, Number(amountUsd) || 1000));
-    const minLog = Math.log(1000);
-    const maxLog = Math.log(250000);
-    return Math.round(((Math.log(clamped) - minLog) / (maxLog - minLog)) * 1000);
-  }, [amountUsd]);
-
-  // Real Razorpay Checkout & Backend Verification
   const handleRazorpayCheckout = async () => {
     setPaymentError('');
-    const enforcedUsd = Math.max(1000, Math.floor(Number(amountUsd) || 1000));
+    const enforcedUsd = clampUsd(amountUsd);
     setAmountUsd(enforcedUsd);
 
     if (!recipientName.trim() || !senderName.trim() || message.trim().length < 5) {
@@ -719,7 +682,6 @@ export default function App() {
     }
   };
 
-  // High-Res 24K Keepsake PNG Generator (ONLY callable after payment verification)
   const handleDownloadKeepsake = (dataObj) => {
     if (!dataObj || (!dataObj.verified && !dataObj.token)) return;
     const tInfo = getTierConfig(dataObj.amount_usd);
@@ -729,7 +691,6 @@ export default function App() {
     canvas.height = 1350;
     const ctx = canvas.getContext('2d');
 
-    // Background
     const grad = ctx.createRadialGradient(540, 360, 60, 540, 675, 950);
     grad.addColorStop(0, '#17130A');
     grad.addColorStop(0.6, '#08080C');
@@ -737,7 +698,6 @@ export default function App() {
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 1080, 1350);
 
-    // Double 24K Gold Border
     ctx.strokeStyle = '#D4AF37';
     ctx.lineWidth = 4;
     ctx.strokeRect(44, 44, 992, 1262);
@@ -745,7 +705,6 @@ export default function App() {
     ctx.lineWidth = 1.5;
     ctx.strokeRect(62, 62, 956, 1226);
 
-    // Header Crest
     ctx.fillStyle = '#D4AF37';
     ctx.font = '600 20px system-ui, sans-serif';
     ctx.textAlign = 'center';
@@ -755,19 +714,16 @@ export default function App() {
     ctx.font = '600 18px system-ui, sans-serif';
     ctx.fillText(`${tInfo.code}  •  SERIAL #${dataObj.serial_id}`, 540, 175);
 
-    // Initials Monogram
     ctx.fillStyle = '#FEF3C7';
     ctx.font = 'italic 54px Georgia, serif';
     ctx.fillText(getInitials(dataObj.recipient_name, dataObj.sender_name), 540, 265);
 
-    // Divider
     ctx.strokeStyle = 'rgba(212, 175, 55, 0.45)';
     ctx.beginPath();
     ctx.moveTo(260, 305);
     ctx.lineTo(820, 305);
     ctx.stroke();
 
-    // Recipient
     ctx.fillStyle = 'rgba(250, 246, 238, 0.65)';
     ctx.font = '500 20px system-ui, sans-serif';
     ctx.fillText('COMMISSIONED EXCLUSIVELY FOR', 540, 370);
@@ -782,7 +738,6 @@ export default function App() {
       ctx.fillText(`“${dataObj.nickname}”`, 540, 495);
     }
 
-    // Wrap Tribute Message
     ctx.fillStyle = '#F5EFE2';
     ctx.font = 'italic 30px Georgia, serif';
     const words = (dataObj.message || '').split(' ');
@@ -805,7 +760,6 @@ export default function App() {
       y += 46;
     });
 
-    // Verified Amount Badge (if public)
     if (dataObj.show_amount) {
       ctx.fillStyle = 'rgba(212, 175, 55, 0.14)';
       ctx.fillRect(290, 1065, 500, 56);
@@ -817,7 +771,6 @@ export default function App() {
       ctx.fillText(`VERIFIED ${formatUsd(dataObj.amount_usd)} CHRISTMAS TRIBUTE`, 540, 1100);
     }
 
-    // Sender & Seal Footer
     ctx.fillStyle = '#FAF6EE';
     ctx.font = 'italic 32px Georgia, serif';
     ctx.fillText(`Devotedly yours, ${dataObj.sender_name}`, 540, 1185);
@@ -838,9 +791,6 @@ export default function App() {
     setTimeout(() => setCopiedLink(false), 3000);
   };
 
-  // =========================================================================
-  // RECIPIENT MODE (?tribute=<token>) — STRICT SERVER VERIFICATION REQUIRED
-  // =========================================================================
   if (tributeToken) {
     if (verifying) {
       return (
@@ -881,7 +831,6 @@ export default function App() {
       );
     }
 
-    // Stage 1: Sealed Velvet Vault Lock
     if (!vaultOpened) {
       return (
         <div className="min-h-screen bg-[#050507] text-[#FAF6EE] relative overflow-hidden flex items-center justify-center p-6">
@@ -934,7 +883,6 @@ export default function App() {
       );
     }
 
-    // Stage 2: Grand Unveiled Verified Tribute Gala
     return (
       <div className="min-h-screen bg-[#050507] text-[#FAF6EE] relative overflow-hidden flex flex-col justify-between p-4 md:p-8">
         <CelestialStageCanvas
@@ -944,7 +892,6 @@ export default function App() {
           burstTrigger={burstTrigger}
         />
 
-        {/* Top Gala Controls */}
         <div className="relative z-10 max-w-4xl w-full mx-auto flex flex-wrap items-center justify-between gap-3">
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#0C0D12]/85 border border-[#D4AF37]/40 text-xs text-[#FDE68A]">
             <ShieldCheck className="w-4 h-4 text-[#D4AF37]" />
@@ -969,7 +916,6 @@ export default function App() {
           </div>
         </div>
 
-        {/* Center Tribute Plaque */}
         <div className="relative z-10 max-w-2xl w-full mx-auto my-8 rounded-3xl border border-[#D4AF37]/45 bg-[#090A0F]/88 backdrop-blur-xl p-7 md:p-11 text-center shadow-[0_0_90px_rgba(212,175,55,0.2)]">
           <p className="text-[11px] tracking-[0.28em] text-[#D4AF37] uppercase mb-2">{tierInfo.code}</p>
           <h1 className="text-3xl md:text-5xl font-serif text-[#FAF6EE] mb-2">
@@ -1021,12 +967,8 @@ export default function App() {
     );
   }
 
-  // =========================================================================
-  // CREATOR ATELIER MODE — STRICTLY LOCKED UNTIL RAZORPAY SETTLEMENT
-  // =========================================================================
   return (
     <div className="min-h-screen bg-[#050507] text-[#FAF6EE] flex flex-col">
-      {/* Top Luxury Header */}
       <header className="sticky top-0 z-30 border-b border-[#D4AF37]/25 bg-[#050507]/90 backdrop-blur-xl">
         <div className="max-w-7xl mx-auto px-4 md:px-8 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
@@ -1038,7 +980,7 @@ export default function App() {
                 Étoile Privée
               </span>
               <span className="text-[10px] tracking-[0.22em] text-[#D4AF37] uppercase">
-                $1,000+ Monuments of Devotion
+                $1,000 – $5,500 Monuments of Devotion
               </span>
             </div>
           </div>
@@ -1059,9 +1001,7 @@ export default function App() {
         </div>
       </header>
 
-      {/* Main Two-Column Atelier */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 md:px-8 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* LEFT STAGE: Live Tier-Scaled Celestial Preview (Watermark Locked) */}
         <section className="lg:col-span-7 flex flex-col gap-4">
           <div className="relative rounded-3xl border border-[#D4AF37]/35 bg-[#090A0F] overflow-hidden min-h-[540px] md:min-h-[600px] flex flex-col justify-between p-6 md:p-8 shadow-[0_0_70px_rgba(212,175,55,0.1)]">
             <CelestialStageCanvas
@@ -1071,7 +1011,6 @@ export default function App() {
               burstTrigger={burstTrigger}
             />
 
-            {/* Top Stage Bar */}
             <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
               <span
                 className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold tracking-wider uppercase border"
@@ -1094,7 +1033,6 @@ export default function App() {
               </button>
             </div>
 
-            {/* Center Live Tribute Preview Card */}
             <div className="relative z-10 my-auto py-8">
               <div className="max-w-lg mx-auto rounded-2xl border border-[#D4AF37]/35 bg-[#07080C]/85 backdrop-blur-md p-6 md:p-8 text-center">
                 <p className="text-[10px] tracking-[0.26em] text-[#D4AF37] uppercase mb-1">
@@ -1128,7 +1066,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* Bottom Stage Lock Notice */}
             <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-[#D4AF37]/20 text-xs">
               <span className="text-[#FAF6EE]/70">{tierInfo.visualDesc}</span>
               <span className="inline-flex items-center gap-1.5 text-amber-300 font-medium">
@@ -1139,9 +1076,7 @@ export default function App() {
           </div>
         </section>
 
-        {/* RIGHT CONSOLE: 3-Act Concierge Customizer & Razorpay Checkout */}
         <section className="lg:col-span-5 flex flex-col gap-5">
-          {/* ACT 1: Relationship & Personal Story */}
           <div className="rounded-2xl border border-[#D4AF37]/30 bg-[#0C0D12] p-5 md:p-6">
             <div className="flex items-center justify-between mb-4">
               <span className="text-[11px] tracking-[0.22em] text-[#D4AF37] uppercase font-semibold">
@@ -1233,11 +1168,10 @@ export default function App() {
             />
           </div>
 
-          {/* ACT 2: Unlimited $1,000+ Devotion Multiplier */}
           <div className="rounded-2xl border border-[#D4AF37]/30 bg-[#0C0D12] p-5 md:p-6">
             <div className="flex items-center justify-between mb-3">
               <span className="text-[11px] tracking-[0.22em] text-[#D4AF37] uppercase font-semibold">
-                Act II • Devotion Multiplier ($1,000 Min)
+                Act II • Devotion Tier ($1,000 – $5,500)
               </span>
               <span className="text-xs font-semibold text-[#FDE68A]">{tierInfo.name}</span>
             </div>
@@ -1247,47 +1181,53 @@ export default function App() {
                 <DollarSign className="w-4 h-4 text-[#D4AF37] absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="number"
-                  min={1000}
+                  min={MIN_USD}
+                  max={MAX_USD}
                   step={100}
                   value={amountUsd}
                   onChange={(e) => setAmountUsd(e.target.value)}
-                  onBlur={() => setAmountUsd(Math.max(1000, Math.floor(Number(amountUsd) || 1000)))}
+                  onBlur={() => setAmountUsd(clampUsd(amountUsd))}
                   className="w-full pl-9 pr-4 py-2.5 rounded-xl bg-[#07080B] border border-[#D4AF37]/45 text-lg font-serif font-bold text-[#FDE68A] focus:outline-none focus:border-[#D4AF37]"
                 />
               </div>
-              <span className="text-[11px] text-[#FAF6EE]/60 max-w-[120px] leading-tight">
-                No upper cap. Higher tiers unlock richer effects.
+              <span className="text-[11px] text-[#FAF6EE]/60 max-w-[130px] leading-tight">
+                Higher tiers unlock richer stage effects.
               </span>
             </div>
 
             <input
               type="range"
-              min={0}
-              max={1000}
-              value={sliderValue}
-              onChange={handleSliderChange}
+              min={MIN_USD}
+              max={MAX_USD}
+              step={100}
+              value={clampUsd(amountUsd)}
+              onChange={(e) => setAmountUsd(Number(e.target.value))}
               className="w-full accent-[#D4AF37] cursor-pointer mb-3"
             />
 
             <div className="grid grid-cols-4 gap-2">
-              {[1000, 5000, 25000, 100000].map((preset) => (
+              {[
+                { val: 1000, label: '$1K' },
+                { val: 2000, label: '$2K' },
+                { val: 3500, label: '$3.5K' },
+                { val: 5000, label: '$5K' },
+              ].map((preset) => (
                 <button
-                  key={preset}
+                  key={preset.val}
                   type="button"
-                  onClick={() => setAmountUsd(preset)}
+                  onClick={() => setAmountUsd(preset.val)}
                   className={`py-1.5 rounded-lg text-xs border transition cursor-pointer ${
-                    Number(amountUsd) === preset
+                    Number(amountUsd) === preset.val
                       ? 'bg-[#D4AF37]/20 border-[#D4AF37] text-[#FDE68A] font-semibold'
                       : 'bg-[#07080B] border-[#D4AF37]/20 text-[#FAF6EE]/75 hover:border-[#D4AF37]/50'
                   }`}
                 >
-                  {preset >= 1000 ? `$${preset / 1000}K` : `$${preset}`}
+                  {preset.label}
                 </button>
               ))}
             </div>
           </div>
 
-          {/* ACT 3: Razorpay Checkout Lock & Minting */}
           <div className="rounded-2xl border border-[#D4AF37]/40 bg-[#0C0D12] p-5 md:p-6">
             <div className="flex items-center justify-between mb-3">
               <span className="text-[11px] tracking-[0.22em] text-[#D4AF37] uppercase font-semibold">
@@ -1304,7 +1244,7 @@ export default function App() {
               <span className="flex items-center gap-2">
                 {showAmount ? <Eye className="w-4 h-4 text-[#D4AF37]" /> : <EyeOff className="w-4 h-4 text-[#FAF6EE]/60" />}
                 {showAmount
-                  ? `Display Verified Amount ("${formatUsd(amountUsd)} Tribute")`
+                  ? `Display Verified Amount ("${formatUsd(clampUsd(amountUsd))} Tribute")`
                   : 'Discreet Private Edition (Hide Dollar Amount)'}
               </span>
               <span className="text-[#D4AF37] font-medium">Switch</span>
@@ -1331,7 +1271,7 @@ export default function App() {
               ) : (
                 <>
                   <CreditCard className="w-4 h-4" />
-                  Settle {formatUsd(amountUsd)} via Razorpay &amp; Unlock Link
+                  Settle {formatUsd(clampUsd(amountUsd))} via Razorpay &amp; Unlock Link
                 </>
               )}
             </button>
@@ -1343,7 +1283,6 @@ export default function App() {
         </section>
       </main>
 
-      {/* POST-SETTLEMENT VERIFIED VAULT MODAL */}
       {settledData && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
           <div className="max-w-lg w-full rounded-3xl border border-[#D4AF37]/60 bg-[#0B0C11] p-6 md:p-8 text-center shadow-[0_0_90px_rgba(212,175,55,0.28)] relative">
@@ -1413,7 +1352,6 @@ export default function App() {
         </div>
       )}
 
-      {/* RAZORPAY COMPLIANCE & MERCHANT FOOTER */}
       <footer className="border-t border-[#D4AF37]/20 bg-[#07080B] py-6 px-4 md:px-8 mt-8">
         <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-4 text-xs text-[#FAF6EE]/65">
           <div className="text-center md:text-left">
@@ -1452,7 +1390,6 @@ export default function App() {
         </div>
       </footer>
 
-      {/* POLICY MODAL */}
       {activePolicyModal && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="max-w-lg w-full rounded-2xl border border-[#D4AF37]/40 bg-[#0C0D12] p-6 text-left relative">
