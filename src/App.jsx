@@ -44,6 +44,88 @@ const ARCHETYPES = [
   { id: 'VIP / Mentor', label: 'VIP / Mentor', subtitle: 'Milestone tribute' },
 ];
 
+const RELATIONSHIP_THEMES = {
+  'Lover / Soulmate': {
+    atmosphereName: 'Crimson Velvet & Rose Gold',
+    skyCenter: '#2B0B17',
+    skyMid: '#12060D',
+    skyEdge: '#050305',
+    aurora1: 'rgba(244, 63, 94, 0.26)',
+    aurora2: 'rgba(253, 230, 138, 0.15)',
+    rayColor: 'rgba(251, 113, 133, 0.16)',
+    ringColor: 'rgba(253, 164, 175, 0.18)',
+    bokehColor: 'rgba(244, 63, 94, 0.13)',
+    particlePrimary: [253, 224, 171],
+    particleSecondary: [251, 113, 133],
+    fireworkPalette: ['#FB7185', '#FDE68A', '#F43F5E', '#FFFBEB'],
+    glowHex: '#FB7185',
+  },
+  'Crush (Bold Confession)': {
+    atmosphereName: 'Electric Amethyst & Sunset',
+    skyCenter: '#250C38',
+    skyMid: '#10061C',
+    skyEdge: '#040307',
+    aurora1: 'rgba(217, 70, 239, 0.26)',
+    aurora2: 'rgba(251, 146, 60, 0.15)',
+    rayColor: 'rgba(232, 121, 249, 0.16)',
+    ringColor: 'rgba(232, 121, 249, 0.18)',
+    bokehColor: 'rgba(192, 38, 211, 0.13)',
+    particlePrimary: [245, 208, 254],
+    particleSecondary: [253, 186, 116],
+    fireworkPalette: ['#E879F9', '#FDBA74', '#D4AF37', '#FAF5FF'],
+    glowHex: '#E879F9',
+  },
+  'Family / Parents': {
+    atmosphereName: 'Warm Hearth Amber & Emerald',
+    skyCenter: '#261808',
+    skyMid: '#0B1610',
+    skyEdge: '#040505',
+    aurora1: 'rgba(245, 158, 11, 0.24)',
+    aurora2: 'rgba(16, 185, 129, 0.18)',
+    rayColor: 'rgba(251, 191, 36, 0.15)',
+    ringColor: 'rgba(252, 211, 77, 0.18)',
+    bokehColor: 'rgba(245, 158, 11, 0.13)',
+    particlePrimary: [253, 230, 138],
+    particleSecondary: [110, 231, 183],
+    fireworkPalette: ['#FBBF24', '#34D399', '#FDE68A', '#FFFBEB'],
+    glowHex: '#FBBF24',
+  },
+  'Ride-or-Die Best Friend': {
+    atmosphereName: 'Royal Sapphire & Electric Cyan',
+    skyCenter: '#0A2240',
+    skyMid: '#060F1E',
+    skyEdge: '#030508',
+    aurora1: 'rgba(56, 189, 248, 0.26)',
+    aurora2: 'rgba(250, 204, 21, 0.14)',
+    rayColor: 'rgba(56, 189, 248, 0.16)',
+    ringColor: 'rgba(125, 211, 252, 0.18)',
+    bokehColor: 'rgba(14, 165, 233, 0.13)',
+    particlePrimary: [186, 230, 253],
+    particleSecondary: [253, 224, 71],
+    fireworkPalette: ['#38BDF8', '#FDE047', '#818CF8', '#F0F9FF'],
+    glowHex: '#38BDF8',
+  },
+  'VIP / Mentor': {
+    atmosphereName: 'Obsidian & Sovereign 24K Gold',
+    skyCenter: '#221B0D',
+    skyMid: '#0B0C12',
+    skyEdge: '#040406',
+    aurora1: 'rgba(212, 175, 55, 0.24)',
+    aurora2: 'rgba(253, 230, 138, 0.14)',
+    rayColor: 'rgba(253, 230, 138, 0.16)',
+    ringColor: 'rgba(212, 175, 55, 0.22)',
+    bokehColor: 'rgba(212, 175, 55, 0.12)',
+    particlePrimary: [253, 230, 138],
+    particleSecondary: [226, 232, 240],
+    fireworkPalette: ['#FDE68A', '#D4AF37', '#E2E8F0', '#FFFBEB'],
+    glowHex: '#D4AF37',
+  },
+};
+
+function getRelationshipTheme(rel) {
+  return RELATIONSHIP_THEMES[rel] || RELATIONSHIP_THEMES['Lover / Soulmate'];
+}
+
 const STAR_DEDICATIONS = [
   'Lyra • Vega Zenith',
   'Orion • Alnilam Crown',
@@ -163,7 +245,7 @@ function getTierConfig(amountUsd) {
       badgeBg: 'rgba(16, 185, 129, 0.16)',
       borderColor: 'rgba(16, 185, 129, 0.45)',
       sealLabel: 'Emerald & Champagne Crest',
-      visualDesc: 'Northern Lights Ribbons + 260 Stardust Particles + Celesta & String Pad',
+      visualDesc: 'Northern Lights Ribbons + Stardust Particles + Celesta & String Pad',
     };
   }
   return {
@@ -192,24 +274,30 @@ function getInitials(recipient, sender) {
   return `${r} ✦ ${s}`;
 }
 
-function CelestialStageCanvas({ tier, recipientName, senderName, burstTrigger, onCanvasTap, showMonogram = true }) {
+function CelestialStageCanvas({
+  tier,
+  relationship,
+  recipientName,
+  senderName,
+  burstTrigger,
+  onCanvasTap,
+  showMonogram = true,
+}) {
   const canvasRef = useRef(null);
   const sizeRef = useRef({ w: 600, h: 560, dpr: 1, isMobile: false });
   const fireworksRef = useRef([]);
   const particlesRef = useRef([]);
+  const bokehOrbsRef = useRef([]);
   const constellationRef = useRef([]);
   const meteorsRef = useRef([]);
+
+  const relTheme = useMemo(() => getRelationshipTheme(relationship), [relationship]);
 
   const spawnFirework = useCallback(
     (x, y, width, height) => {
       const cx = x ?? width * (0.2 + Math.random() * 0.6);
       const cy = y ?? height * (0.14 + Math.random() * 0.35);
-      const palette =
-        tier >= 4
-          ? ['#FDE68A', '#D4AF37', '#38BDF8', '#FFFBEB']
-          : tier === 3
-          ? ['#38BDF8', '#D4AF37', '#F43F5E', '#FAF6EE']
-          : ['#D4AF37', '#FDE68A', '#10B981'];
+      const palette = relTheme.fireworkPalette;
       const isMob = sizeRef.current.isMobile;
       const count = isMob ? (tier >= 4 ? 28 : 20) : tier >= 4 ? 46 : 32;
       for (let i = 0; i < count; i++) {
@@ -227,7 +315,7 @@ function CelestialStageCanvas({ tier, recipientName, senderName, burstTrigger, o
         });
       }
     },
-    [tier]
+    [tier, relTheme]
   );
 
   useEffect(() => {
@@ -270,19 +358,19 @@ function CelestialStageCanvas({ tier, recipientName, senderName, burstTrigger, o
     const isMobInit = window.innerWidth < 768;
     const particleCount = isMobInit
       ? tier === 1
-        ? 65
+        ? 70
         : tier === 2
-        ? 95
+        ? 100
         : tier === 3
-        ? 120
-        : 145
+        ? 125
+        : 150
       : tier === 1
-      ? 110
+      ? 120
       : tier === 2
-      ? 175
+      ? 185
       : tier === 3
-      ? 230
-      : 280;
+      ? 240
+      : 290;
 
     particlesRef.current = Array.from({ length: particleCount }, () => ({
       x: Math.random(),
@@ -291,23 +379,32 @@ function CelestialStageCanvas({ tier, recipientName, senderName, burstTrigger, o
       vy: 0.00045 + Math.random() * 0.0012,
       vx: (Math.random() - 0.5) * 0.0005,
       phase: Math.random() * Math.PI * 2,
-      gold: Math.random() > 0.25,
+      primary: Math.random() > 0.35,
     }));
 
-    // Fixed bright constellation stars visible across the entire sky & behind glass card
+    // Floating soft bokeh orbs in corners & edges to enrich background depth
+    const bokehCount = isMobInit ? 6 : 11;
+    bokehOrbsRef.current = Array.from({ length: bokehCount }, (_, idx) => ({
+      x: idx % 2 === 0 ? Math.random() * 0.28 : 0.72 + Math.random() * 0.28,
+      y: Math.random(),
+      r: isMobInit ? 26 + Math.random() * 34 : 38 + Math.random() * 52,
+      vy: -0.00025 - Math.random() * 0.00035,
+      phase: Math.random() * Math.PI * 2,
+    }));
+
     constellationRef.current = [
-      { x: 0.12, y: 0.16, r: 2.2 },
-      { x: 0.22, y: 0.11, r: 2.8 },
-      { x: 0.34, y: 0.18, r: 2.1 },
-      { x: 0.45, y: 0.12, r: 2.5 },
-      { x: 0.62, y: 0.13, r: 2.4 },
-      { x: 0.76, y: 0.17, r: 2.9 },
-      { x: 0.88, y: 0.12, r: 2.1 },
-      { x: 0.16, y: 0.48, r: 2.3 },
-      { x: 0.84, y: 0.46, r: 2.4 },
-      { x: 0.24, y: 0.76, r: 2.2 },
-      { x: 0.78, y: 0.78, r: 2.5 },
-      { x: 0.5, y: 0.84, r: 2.3 },
+      { x: 0.1, y: 0.14, r: 2.3 },
+      { x: 0.21, y: 0.09, r: 2.8 },
+      { x: 0.34, y: 0.16, r: 2.1 },
+      { x: 0.46, y: 0.1, r: 2.5 },
+      { x: 0.63, y: 0.11, r: 2.4 },
+      { x: 0.78, y: 0.15, r: 2.9 },
+      { x: 0.9, y: 0.1, r: 2.2 },
+      { x: 0.12, y: 0.48, r: 2.4 },
+      { x: 0.88, y: 0.46, r: 2.5 },
+      { x: 0.16, y: 0.82, r: 2.3 },
+      { x: 0.84, y: 0.84, r: 2.6 },
+      { x: 0.5, y: 0.89, r: 2.3 },
     ];
 
     const render = () => {
@@ -316,34 +413,70 @@ function CelestialStageCanvas({ tier, recipientName, senderName, burstTrigger, o
       ctx.save();
       ctx.scale(dpr, dpr);
 
-      // 1. Rich Celestial Night Sky Gradient
-      const bgGrad = ctx.createRadialGradient(w * 0.5, h * 0.3, 20, w * 0.5, h * 0.5, Math.max(w, h) * 0.85);
-      if (tier >= 4) {
-        bgGrad.addColorStop(0, '#221B0E');
-        bgGrad.addColorStop(0.55, '#0B0D16');
-        bgGrad.addColorStop(1, '#040407');
-      } else if (tier === 3) {
-        bgGrad.addColorStop(0, '#0F2438');
-        bgGrad.addColorStop(0.6, '#080C14');
-        bgGrad.addColorStop(1, '#040407');
-      } else if (tier === 2) {
-        bgGrad.addColorStop(0, '#0C2920');
-        bgGrad.addColorStop(0.6, '#080C12');
-        bgGrad.addColorStop(1, '#040407');
-      } else {
-        bgGrad.addColorStop(0, '#1E170B');
-        bgGrad.addColorStop(0.6, '#09090F');
-        bgGrad.addColorStop(1, '#040407');
-      }
+      // 1. Relationship-Driven Deep Velvet Night Sky
+      const bgGrad = ctx.createRadialGradient(w * 0.5, h * 0.32, 20, w * 0.5, h * 0.5, Math.max(w, h) * 0.88);
+      bgGrad.addColorStop(0, relTheme.skyCenter);
+      bgGrad.addColorStop(0.58, relTheme.skyMid);
+      bgGrad.addColorStop(1, relTheme.skyEdge);
       ctx.fillStyle = bgGrad;
       ctx.fillRect(0, 0, w, h);
 
-      // 2. Northern Lights Aurora Ribbons (Tier 2+)
+      // 2. Rotating Celestial Astrolabe Orbital Rings (Adds architectural luxury around the card)
+      ctx.save();
+      ctx.translate(w * 0.5, h * 0.5);
+      const baseRadius = Math.min(w, h) * 0.43;
+      ctx.strokeStyle = relTheme.ringColor;
+      ctx.lineWidth = 1;
+
+      ctx.beginPath();
+      ctx.arc(0, 0, baseRadius, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.save();
+      ctx.rotate(frame * 0.0012);
+      ctx.setLineDash([6, 10]);
+      ctx.beginPath();
+      ctx.arc(0, 0, baseRadius * 1.18, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+
+      // Cardinal star ticks on outer orbital ring
+      for (let t = 0; t < 12; t++) {
+        const ang = (Math.PI * 2 * t) / 12 + frame * 0.0008;
+        const r1 = baseRadius * 0.97;
+        const r2 = baseRadius * 1.03;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(ang) * r1, Math.sin(ang) * r1);
+        ctx.lineTo(Math.cos(ang) * r2, Math.sin(ang) * r2);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // 3. Soft Ambient Bokeh Orbs in Outer Margins
+      bokehOrbsRef.current.forEach((orb) => {
+        orb.y += orb.vy;
+        if (orb.y < -0.1) orb.y = 1.1;
+        const ox = orb.x * w;
+        const oy = orb.y * h;
+        const pulse = 0.75 + Math.sin(frame * 0.02 + orb.phase) * 0.25;
+        const bGrad = ctx.createRadialGradient(ox, oy, 2, ox, oy, orb.r);
+        bGrad.addColorStop(0, relTheme.bokehColor);
+        bGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.globalAlpha = pulse;
+        ctx.fillStyle = bGrad;
+        ctx.beginPath();
+        ctx.arc(ox, oy, orb.r, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      ctx.globalAlpha = 1;
+
+      // 4. Relationship-Tinted Aurora Ribbons (Tier 2+)
       if (tier >= 2) {
         const stepX = isMobile ? 36 : 24;
         for (let band = 0; band < 3; band++) {
           ctx.beginPath();
-          const baseY = h * (0.18 + band * 0.14);
+          const baseY = h * (0.16 + band * 0.16);
           ctx.moveTo(0, baseY);
           for (let x = 0; x <= w; x += stepX) {
             const wave =
@@ -355,42 +488,32 @@ function CelestialStageCanvas({ tier, recipientName, senderName, burstTrigger, o
           ctx.lineTo(0, baseY + 85);
           ctx.closePath();
           const auroraGrad = ctx.createLinearGradient(0, baseY - 20, 0, baseY + 85);
-          if (tier >= 4) {
-            auroraGrad.addColorStop(0, 'rgba(253, 230, 138, 0.22)');
-            auroraGrad.addColorStop(0.5, 'rgba(56, 189, 248, 0.12)');
-            auroraGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-          } else if (tier === 3) {
-            auroraGrad.addColorStop(0, 'rgba(56, 189, 248, 0.24)');
-            auroraGrad.addColorStop(0.5, 'rgba(212, 175, 55, 0.12)');
-            auroraGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-          } else {
-            auroraGrad.addColorStop(0, 'rgba(16, 185, 129, 0.24)');
-            auroraGrad.addColorStop(0.5, 'rgba(212, 175, 55, 0.11)');
-            auroraGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-          }
+          auroraGrad.addColorStop(0, relTheme.aurora1);
+          auroraGrad.addColorStop(0.5, relTheme.aurora2);
+          auroraGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
           ctx.fillStyle = auroraGrad;
           ctx.fill();
         }
       }
 
-      // 3. Prismatic Diamond Light Rays (Tier 3+)
+      // 5. Prismatic Light Rays (Tier 3+)
       if (tier >= 3) {
         ctx.save();
-        ctx.translate(w * 0.5, h * 0.35);
+        ctx.translate(w * 0.5, h * 0.36);
         const rayCount = tier >= 4 ? 12 : 8;
         for (let i = 0; i < rayCount; i++) {
           const angle = (Math.PI * 2 * i) / rayCount + frame * 0.0025;
           ctx.save();
           ctx.rotate(angle);
-          const rayGrad = ctx.createLinearGradient(0, 0, 0, h * 0.6);
-          rayGrad.addColorStop(0, tier >= 4 ? 'rgba(253,230,138,0.16)' : 'rgba(56,189,248,0.15)');
+          const rayGrad = ctx.createLinearGradient(0, 0, 0, h * 0.62);
+          rayGrad.addColorStop(0, relTheme.rayColor);
           rayGrad.addColorStop(1, 'rgba(0,0,0,0)');
           ctx.fillStyle = rayGrad;
           ctx.beginPath();
           ctx.moveTo(-10, 0);
           ctx.lineTo(10, 0);
-          ctx.lineTo(42, h * 0.6);
-          ctx.lineTo(-42, h * 0.6);
+          ctx.lineTo(44, h * 0.62);
+          ctx.lineTo(-44, h * 0.62);
           ctx.closePath();
           ctx.fill();
           ctx.restore();
@@ -398,9 +521,9 @@ function CelestialStageCanvas({ tier, recipientName, senderName, burstTrigger, o
         ctx.restore();
       }
 
-      // 4. Constellation Lines & Bright Anchor Stars (Visible behind crystal glass card)
+      // 6. Constellation Lines & 4-Point Anchor Stars
       const cStars = constellationRef.current;
-      ctx.strokeStyle = 'rgba(212, 175, 55, 0.22)';
+      ctx.strokeStyle = relTheme.ringColor;
       ctx.lineWidth = 1;
       ctx.beginPath();
       for (let i = 0; i < 6; i++) {
@@ -415,34 +538,33 @@ function CelestialStageCanvas({ tier, recipientName, senderName, burstTrigger, o
         const pulse = 0.65 + Math.sin(frame * 0.045 + idx) * 0.35;
         const sx = st.x * w;
         const sy = st.y * h;
-        // Soft halo
         ctx.beginPath();
-        ctx.arc(sx, sy, st.r * 3.2, 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(253, 230, 138, ${0.14 * pulse})`;
+        ctx.arc(sx, sy, st.r * 3.4, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(${relTheme.particlePrimary.join(',')}, ${0.16 * pulse})`;
         ctx.fill();
-        // Crisp 4-point star flare
-        ctx.strokeStyle = `rgba(255, 251, 235, ${0.75 * pulse})`;
-        ctx.lineWidth = 1.2;
+
+        ctx.strokeStyle = `rgba(255, 251, 235, ${0.8 * pulse})`;
+        ctx.lineWidth = 1.25;
         ctx.beginPath();
-        ctx.moveTo(sx - st.r * 2.6, sy);
-        ctx.lineTo(sx + st.r * 2.6, sy);
-        ctx.moveTo(sx, sy - st.r * 2.6);
-        ctx.lineTo(sx, sy + st.r * 2.6);
+        ctx.moveTo(sx - st.r * 2.8, sy);
+        ctx.lineTo(sx + st.r * 2.8, sy);
+        ctx.moveTo(sx, sy - st.r * 2.8);
+        ctx.lineTo(sx, sy + st.r * 2.8);
         ctx.stroke();
       });
 
-      // 5. Eternity Constellation Monogram in Upper Sky (Tier 4)
+      // 7. Eternity Constellation Monogram in Upper Sky (Tier 4, Main Stage)
       if (tier >= 4 && showMonogram) {
         const emblem = getInitials(recipientName, senderName);
         ctx.save();
         const pulse = 0.8 + Math.sin(frame * 0.04) * 0.2;
         ctx.font = isMobile ? '600 22px Georgia, serif' : '600 28px Georgia, serif';
         ctx.textAlign = 'center';
-        ctx.fillStyle = `rgba(254, 243, 199, ${0.9 * pulse})`;
+        ctx.fillStyle = `rgba(254, 243, 199, ${0.92 * pulse})`;
         ctx.fillText(emblem, w * 0.5, isMobile ? 64 : 74);
 
         ctx.font = '600 9px system-ui, sans-serif';
-        ctx.fillStyle = 'rgba(212, 175, 55, 0.85)';
+        ctx.fillStyle = 'rgba(212, 175, 55, 0.88)';
         ctx.fillText('ETERNITY CONSTELLATION MONOGRAM', w * 0.5, isMobile ? 80 : 92);
         ctx.restore();
 
@@ -461,14 +583,14 @@ function CelestialStageCanvas({ tier, recipientName, senderName, burstTrigger, o
         spawnFirework(undefined, undefined, w, h);
       }
 
-      // 6. Shooting Meteors
+      // 8. Shooting Meteors
       meteorsRef.current = meteorsRef.current.filter((m) => m.life > 0.02);
       meteorsRef.current.forEach((m) => {
         m.x += m.vx;
         m.y += m.vy;
         m.life *= 0.94;
         const grad = ctx.createLinearGradient(m.x, m.y, m.x - m.vx * 10, m.y - m.vy * 10);
-        grad.addColorStop(0, `rgba(253, 230, 138, ${m.life})`);
+        grad.addColorStop(0, `rgba(${relTheme.particlePrimary.join(',')}, ${m.life})`);
         grad.addColorStop(1, 'rgba(253, 230, 138, 0)');
         ctx.strokeStyle = grad;
         ctx.lineWidth = 2;
@@ -478,7 +600,9 @@ function CelestialStageCanvas({ tier, recipientName, senderName, burstTrigger, o
         ctx.stroke();
       });
 
-      // 7. Drifting Stardust & Golden Snowfall
+      // 9. Relationship-Colored Stardust & Embers
+      const [pR, pG, pB] = relTheme.particlePrimary;
+      const [sR, sG, sB] = relTheme.particleSecondary;
       particlesRef.current.forEach((p) => {
         p.y += p.vy;
         p.x += p.vx + Math.sin(frame * 0.015 + p.phase) * 0.0003;
@@ -494,13 +618,13 @@ function CelestialStageCanvas({ tier, recipientName, senderName, burstTrigger, o
         const twinkle = 0.55 + Math.sin(frame * 0.05 + p.phase) * 0.45;
         ctx.beginPath();
         ctx.arc(px, py, p.r, 0, Math.PI * 2);
-        ctx.fillStyle = p.gold
-          ? `rgba(245, 205, 86, ${twinkle})`
-          : `rgba(255, 252, 245, ${twinkle * 0.9})`;
+        ctx.fillStyle = p.primary
+          ? `rgba(${pR}, ${pG}, ${pB}, ${twinkle})`
+          : `rgba(${sR}, ${sG}, ${sB}, ${twinkle * 0.92})`;
         ctx.fill();
       });
 
-      // 8. GPU-Friendly Dual-Layer Radial Fireworks (Zero shadowBlur lag on iPhone/Android)
+      // 10. GPU-Friendly Dual-Layer Radial Fireworks
       fireworksRef.current = fireworksRef.current.filter((fw) => fw.alpha > 0.03);
       fireworksRef.current.forEach((fw) => {
         fw.x += fw.vx;
@@ -536,7 +660,7 @@ function CelestialStageCanvas({ tier, recipientName, senderName, burstTrigger, o
         window.removeEventListener('resize', updateDimensions);
       }
     };
-  }, [tier, recipientName, senderName, spawnFirework, showMonogram]);
+  }, [tier, relTheme, recipientName, senderName, spawnFirework, showMonogram]);
 
   const handleTap = (e) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -548,7 +672,7 @@ function CelestialStageCanvas({ tier, recipientName, senderName, burstTrigger, o
     <canvas
       ref={canvasRef}
       onClick={handleTap}
-      title="Tap anywhere on the night sky to launch golden fireworks"
+      title="Tap anywhere on the night sky to launch fireworks"
       className="absolute inset-0 w-full h-full cursor-pointer touch-manipulation"
     />
   );
@@ -605,6 +729,7 @@ export default function App() {
   };
 
   const tierInfo = useMemo(() => getTierConfig(activeData.amount_usd), [activeData.amount_usd]);
+  const activeRelTheme = useMemo(() => getRelationshipTheme(activeData.relationship), [activeData.relationship]);
 
   // Pre-warm Render backend silently while user composes their monument
   useEffect(() => {
@@ -645,6 +770,39 @@ export default function App() {
       if (audioTimerRef.current) clearInterval(audioTimerRef.current);
       if (audioCtxRef.current) audioCtxRef.current.close().catch(() => {});
     };
+  }, []);
+
+  const playSealFlourish = useCallback(() => {
+    try {
+      if (!audioCtxRef.current) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        audioCtxRef.current = new AudioCtx();
+      }
+      const ctx = audioCtxRef.current;
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+
+      const chimeNotes = [523.25, 659.25, 783.99, 987.77, 1046.5];
+      chimeNotes.forEach((freq, idx) => {
+        const t = ctx.currentTime + idx * 0.085;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, t);
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.exponentialRampToValueAtTime(0.085, t + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.0005, t + 1.1);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.onended = () => {
+          osc.disconnect();
+          gain.disconnect();
+        };
+        osc.start(t);
+        osc.stop(t + 1.15);
+      });
+    } catch {
+      // Ignore if audio blocked
+    }
   }, []);
 
   const startSymphony = useCallback((tierLevel = 1) => {
@@ -731,39 +889,6 @@ export default function App() {
     }
   }, []);
 
-  const playSealFlourish = useCallback(() => {
-    try {
-      if (!audioCtxRef.current) {
-        const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        audioCtxRef.current = new AudioCtx();
-      }
-      const ctx = audioCtxRef.current;
-      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
-
-      const chimeNotes = [523.25, 659.25, 783.99, 987.77, 1046.5];
-      chimeNotes.forEach((freq, idx) => {
-        const t = ctx.currentTime + idx * 0.085;
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(freq, t);
-        gain.gain.setValueAtTime(0.001, t);
-        gain.gain.exponentialRampToValueAtTime(0.085, t + 0.03);
-        gain.gain.exponentialRampToValueAtTime(0.0005, t + 1.1);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.onended = () => {
-          osc.disconnect();
-          gain.disconnect();
-        };
-        osc.start(t);
-        osc.stop(t + 1.15);
-      });
-    } catch {
-      // Ignore if audio blocked
-    }
-  }, []);
-
   const stopSymphony = useCallback(() => {
     if (audioTimerRef.current) {
       clearInterval(audioTimerRef.current);
@@ -778,6 +903,14 @@ export default function App() {
     } else {
       startSymphony(tierInfo.tier);
     }
+  };
+
+  const handleSelectRelationship = (relId) => {
+    setRelationship(relId);
+    const list = POETIC_TRIBUTES[relId] || POETIC_TRIBUTES['Lover / Soulmate'];
+    setMessage(list[0]);
+    setTributeIdx(0);
+    setBurstTrigger((n) => n + 1);
   };
 
   const handleComposePoetic = () => {
@@ -896,6 +1029,7 @@ export default function App() {
               share_url: finalShareUrl,
               recipient_name: recipientName.trim(),
               sender_name: senderName.trim(),
+              relationship,
               nickname: nickname.trim(),
               dedication_date: dedicationDate.trim(),
               star_alignment: starAlignment.trim(),
@@ -927,6 +1061,7 @@ export default function App() {
   const handleDownloadKeepsake = (dataObj) => {
     if (!dataObj || (!dataObj.verified && !dataObj.token)) return;
     const tInfo = getTierConfig(dataObj.amount_usd);
+    const rTheme = getRelationshipTheme(dataObj.relationship);
 
     const canvas = document.createElement('canvas');
     canvas.width = 1080;
@@ -934,8 +1069,8 @@ export default function App() {
     const ctx = canvas.getContext('2d');
 
     const grad = ctx.createRadialGradient(540, 360, 60, 540, 675, 950);
-    grad.addColorStop(0, '#1B150A');
-    grad.addColorStop(0.6, '#08080C');
+    grad.addColorStop(0, rTheme.skyCenter);
+    grad.addColorStop(0.6, rTheme.skyMid);
     grad.addColorStop(1, '#040406');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 1080, 1350);
@@ -1092,25 +1227,27 @@ export default function App() {
         <div className="min-h-[100dvh] bg-[#050507] text-[#FAF6EE] relative overflow-hidden flex items-center justify-center p-4 sm:p-6">
           <CelestialStageCanvas
             tier={tierInfo.tier}
+            relationship={verifiedTribute.relationship}
             recipientName={verifiedTribute.recipient_name}
             senderName={verifiedTribute.sender_name}
             burstTrigger={0}
+            showMonogram={false}
           />
-          <div className="relative z-10 max-w-lg w-full rounded-3xl border border-[#D4AF37]/45 bg-[#0A0B0F]/45 backdrop-blur-md p-6 sm:p-10 text-center shadow-[0_0_80px_rgba(212,175,55,0.2)]">
+          <div className="relative z-10 max-w-lg w-full rounded-3xl border border-[#D4AF37]/45 bg-[#0A0B0F]/38 backdrop-blur-[6px] p-6 sm:p-10 text-center shadow-[0_0_80px_rgba(212,175,55,0.2)]">
             <EtoileBrandLogo size={54} className="mx-auto mb-4" />
             <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-[#D4AF37]/45 bg-[#050507]/50 text-[#FDE68A] text-[11px] tracking-[0.2em] uppercase mb-5">
               <ShieldCheck className="w-3.5 h-3.5 text-[#D4AF37]" />
               Verified Vault • Serial #{verifiedTribute.serial_id}
             </div>
 
-            <p className="text-xs tracking-[0.25em] text-[#FAF6EE]/80 uppercase mb-2 [text-shadow:0_2px_8px_rgba(0,0,0,0.9)]">
+            <p className="text-xs tracking-[0.25em] text-[#FAF6EE]/85 uppercase mb-2 [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]">
               A Bespoke Christmas Monument Devoted Exclusively To
             </p>
-            <h1 className="text-3xl sm:text-5xl font-serif text-[#FAF6EE] mb-2 [text-shadow:0_2px_14px_rgba(0,0,0,0.95)]">
+            <h1 className="text-3xl sm:text-5xl font-serif text-[#FAF6EE] mb-2 [text-shadow:0_2px_14px_rgba(0,0,0,0.98)]">
               {verifiedTribute.recipient_name}
             </h1>
             {verifiedTribute.nickname && (
-              <p className="text-base italic font-serif text-[#FDE68A] mb-5 [text-shadow:0_2px_10px_rgba(0,0,0,0.9)]">
+              <p className="text-base italic font-serif text-[#FDE68A] mb-5 [text-shadow:0_2px_10px_rgba(0,0,0,0.95)]">
                 “{verifiedTribute.nickname}”
               </p>
             )}
@@ -1118,8 +1255,8 @@ export default function App() {
             <button
               onClick={() => {
                 setVaultOpened(true);
-                playSealFlourish();
                 setBurstTrigger((n) => n + 1);
+                playSealFlourish();
                 startSymphony(tierInfo.tier);
               }}
               className="group relative mx-auto my-5 w-32 h-32 sm:w-36 sm:h-36 rounded-full bg-gradient-to-br from-[#FDE68A] via-[#D4AF37] to-[#926F14] p-1 shadow-[0_0_50px_rgba(212,175,55,0.45)] active:scale-95 hover:scale-105 transition-transform cursor-pointer touch-manipulation"
@@ -1132,7 +1269,7 @@ export default function App() {
               </div>
             </button>
 
-            <p className="text-xs text-[#FAF6EE]/80 [text-shadow:0_2px_8px_rgba(0,0,0,0.9)]">
+            <p className="text-xs text-[#FAF6EE]/85 [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]">
               Commissioned by <span className="text-[#FAF6EE] font-medium">{verifiedTribute.sender_name}</span> •{' '}
               {tierInfo.name}
             </p>
@@ -1145,6 +1282,7 @@ export default function App() {
       <div className="min-h-[100dvh] bg-[#050507] text-[#FAF6EE] relative overflow-hidden flex flex-col justify-between p-4 sm:p-8 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
         <CelestialStageCanvas
           tier={tierInfo.tier}
+          relationship={verifiedTribute.relationship}
           recipientName={verifiedTribute.recipient_name}
           senderName={verifiedTribute.sender_name}
           burstTrigger={burstTrigger}
@@ -1178,8 +1316,7 @@ export default function App() {
           </div>
         </div>
 
-        {/* Crystal-Clear Smoked Glass Card so Stars, Aurora & Fireworks Shine Through */}
-        <div className="relative z-10 max-w-2xl w-full mx-auto my-6 sm:my-8 rounded-3xl border border-[#D4AF37]/45 bg-[#07080C]/32 backdrop-blur-[5px] p-6 sm:p-10 text-center shadow-[0_0_80px_rgba(0,0,0,0.6)]">
+        <div className="relative z-10 max-w-2xl w-full mx-auto my-6 sm:my-8 rounded-3xl border border-[#D4AF37]/45 bg-[#07080C]/30 backdrop-blur-[5px] p-6 sm:p-10 text-center shadow-[0_0_80px_rgba(0,0,0,0.6)]">
           <EtoileBrandLogo size={44} className="mx-auto mb-3" />
           <p className="text-[11px] tracking-[0.26em] text-[#FDE68A] uppercase mb-2 [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]">
             {tierInfo.code}
@@ -1302,26 +1439,38 @@ export default function App() {
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <section className="lg:col-span-7 flex flex-col gap-4">
-            <div className="relative rounded-3xl border border-[#D4AF37]/35 bg-[#090A0F] overflow-hidden min-h-[520px] sm:min-h-[620px] flex flex-col justify-between p-4 sm:p-8 shadow-[0_0_70px_rgba(212,175,55,0.12)]">
+            <div className="relative rounded-3xl border border-[#D4AF37]/35 bg-[#090A0F] overflow-hidden min-h-[540px] sm:min-h-[640px] flex flex-col justify-between p-4 sm:p-8 shadow-[0_0_70px_rgba(212,175,55,0.12)]">
               <CelestialStageCanvas
                 tier={tierInfo.tier}
+                relationship={relationship}
                 recipientName={recipientName}
                 senderName={senderName}
                 burstTrigger={burstTrigger}
               />
 
               <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
-                <span
-                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] sm:text-[11px] font-semibold tracking-wider uppercase border backdrop-blur-sm"
-                  style={{
-                    color: tierInfo.accent,
-                    backgroundColor: tierInfo.badgeBg,
-                    borderColor: tierInfo.borderColor,
-                  }}
-                >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  {tierInfo.code}
-                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] sm:text-[11px] font-semibold tracking-wider uppercase border backdrop-blur-sm"
+                    style={{
+                      color: tierInfo.accent,
+                      backgroundColor: tierInfo.badgeBg,
+                      borderColor: tierInfo.borderColor,
+                    }}
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    {tierInfo.code}
+                  </span>
+                  <span
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-medium tracking-wide border backdrop-blur-sm bg-[#090A0F]/60"
+                    style={{
+                      color: activeRelTheme.glowHex,
+                      borderColor: 'rgba(255,255,255,0.15)',
+                    }}
+                  >
+                    {activeRelTheme.atmosphereName}
+                  </span>
+                </div>
 
                 <button
                   onClick={() => setBurstTrigger((n) => n + 1)}
@@ -1332,7 +1481,6 @@ export default function App() {
                 </button>
               </div>
 
-              {/* Crystal-Clear Smoked Glass Preview Card so Background Stars & Aurora Stay Visible */}
               <div
                 className="relative z-10 my-auto py-8 sm:py-10"
                 style={{ perspective: '1000px' }}
@@ -1344,7 +1492,7 @@ export default function App() {
                     transform: `rotateX(${cardTilt.rx}deg) rotateY(${cardTilt.ry}deg)`,
                     backgroundImage: `radial-gradient(circle at ${cardTilt.gx}% ${cardTilt.gy}%, rgba(253, 230, 138, 0.14), transparent 55%)`,
                   }}
-                  className="max-w-lg mx-auto rounded-2xl border border-[#D4AF37]/45 bg-[#07080C]/30 backdrop-blur-[5px] p-5 sm:p-8 text-center transition-transform duration-150 shadow-[0_18px_50px_rgba(0,0,0,0.55)]"
+                  className="max-w-lg mx-auto rounded-2xl border border-[#D4AF37]/45 bg-[#07080C]/28 backdrop-blur-[5px] p-5 sm:p-8 text-center transition-transform duration-150 shadow-[0_18px_50px_rgba(0,0,0,0.55)]"
                 >
                   <EtoileBrandLogo size={36} className="mx-auto mb-2.5" />
                   <p className="text-[10px] tracking-[0.24em] text-[#FDE68A] uppercase mb-1 [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]">
@@ -1399,13 +1547,15 @@ export default function App() {
                 <Feather className="w-4 h-4 text-[#D4AF37]" />
               </div>
 
-              <label className="block text-xs text-[#FAF6EE]/70 mb-2">Who is this tribute for?</label>
+              <label className="block text-xs text-[#FAF6EE]/70 mb-2">
+                Who is this tribute for? <span className="text-[#D4AF37]">(Changes Sky &amp; Atmosphere)</span>
+              </label>
               <div className="flex flex-wrap gap-1.5 mb-4">
                 {ARCHETYPES.map((arch) => (
                   <button
                     key={arch.id}
                     type="button"
-                    onClick={() => setRelationship(arch.id)}
+                    onClick={() => handleSelectRelationship(arch.id)}
                     className={`px-3 py-1.5 rounded-lg text-xs border transition cursor-pointer touch-manipulation ${
                       relationship === arch.id
                         ? 'bg-[#D4AF37] text-[#050507] border-[#D4AF37] font-semibold'
@@ -1658,8 +1808,8 @@ export default function App() {
               {
                 icon: Sparkles,
                 num: '02',
-                title: 'Interactive Celestial Stage',
-                desc: 'Real-time particle night sky, aurora ribbons, interactive fireworks, and monogram constellations tailored to your tier.',
+                title: 'Relationship Celestial Stage',
+                desc: 'Bespoke night-sky palette, aurora ribbons, astrolabe rings, and fireworks tailored to your relationship and tier.',
               },
               {
                 icon: Volume2,
@@ -1700,21 +1850,21 @@ export default function App() {
                 val: 1000,
                 title: 'Sovereign Gold',
                 color: '#D4AF37',
-                perks: ['24K Gold Snowfall Stage', 'Embossed Gold Wax Seal', 'Solo Celesta Chimes', '24K Collector PNG'],
+                perks: ['Relationship Sky & Bokeh', 'Embossed Gold Wax Seal', 'Solo Celesta Chimes', '24K Collector PNG'],
               },
               {
                 price: '$2,000',
                 val: 2000,
                 title: 'Imperial Aurora',
                 color: '#10B981',
-                perks: ['Northern Lights Ribbons', '260 Stardust Particles', 'Celesta + Warm String Pad', 'Emerald Crest Deed'],
+                perks: ['Silk Aurora Ribbons', 'Astrolabe Star Rings', 'Celesta + Warm String Pad', 'Emerald Crest Deed'],
               },
               {
                 price: '$3,500',
                 val: 3500,
                 title: 'Celestial Diamond',
                 color: '#38BDF8',
-                perks: ['Prismatic Diamond Rays', 'Auto + Tap Gold Fireworks', 'Full Harmonic Chime Trio', 'Platinum Crown Crest'],
+                perks: ['Prismatic Light Rays', 'Auto + Tap Fireworks', 'Full Harmonic Chime Trio', 'Platinum Crown Crest'],
               },
               {
                 price: '$5,000+',
@@ -1755,14 +1905,19 @@ export default function App() {
         </section>
       </main>
 
-      {/* Interactive Unpaid Unboxing Preview Modal with Crystal-Clear Glass Card */}
+      {/* Interactive Unpaid Unboxing Preview Modal */}
       {previewUnboxingOpen && (
-        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+        <div
+          className="fixed inset-0 z-50 backdrop-blur-md flex items-center justify-center p-3 sm:p-4"
+          style={{
+            background: `radial-gradient(circle at center, ${activeRelTheme.skyCenter}CC 0%, rgba(2,2,4,0.92) 100%)`,
+          }}
+        >
           <div className="max-w-xl w-full max-h-[92dvh] flex flex-col rounded-3xl border border-[#D4AF37]/50 bg-[#08090D] overflow-hidden relative shadow-[0_0_100px_rgba(212,175,55,0.25)]">
             <div className="px-4 sm:px-5 py-3 border-b border-[#D4AF37]/25 bg-[#0D0E14] flex items-center justify-between shrink-0">
               <span className="inline-flex items-center gap-1.5 text-[10px] sm:text-[11px] font-semibold tracking-wider text-amber-300 uppercase">
                 <Lock className="w-3.5 h-3.5 text-[#D4AF37]" />
-                Recipient Unboxing Preview • Unsettled Draft
+                Unboxing Preview • {activeRelTheme.atmosphereName}
               </span>
               <div className="flex items-center gap-1.5">
                 <button
@@ -1786,9 +1941,10 @@ export default function App() {
               </div>
             </div>
 
-            <div className="relative flex-1 min-h-[450px] sm:min-h-[500px] overflow-y-auto flex items-center justify-center p-4 sm:p-6 text-center">
+            <div className="relative flex-1 min-h-[470px] sm:min-h-[520px] overflow-y-auto flex items-center justify-center p-4 sm:p-6 text-center">
               <CelestialStageCanvas
                 tier={tierInfo.tier}
+                relationship={relationship}
                 recipientName={recipientName}
                 senderName={senderName}
                 burstTrigger={burstTrigger}
@@ -1796,7 +1952,7 @@ export default function App() {
               />
 
               {!previewSealBroken ? (
-                <div className="relative z-10 max-w-md w-full rounded-2xl border border-[#D4AF37]/45 bg-[#0A0B0F]/38 backdrop-blur-[5px] p-5 sm:p-7">
+                <div className="relative z-10 max-w-md w-full rounded-2xl border border-[#D4AF37]/45 bg-[#0A0B0F]/34 backdrop-blur-[5px] p-5 sm:p-7">
                   <EtoileBrandLogo size={46} className="mx-auto mb-3" />
                   <p className="text-[10px] tracking-[0.25em] text-[#FDE68A] uppercase mb-1 [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]">
                     {starAlignment}
@@ -1832,7 +1988,7 @@ export default function App() {
                   </p>
                 </div>
               ) : (
-                <div className="relative z-10 max-w-md w-full rounded-2xl border border-[#D4AF37]/45 bg-[#07080C]/32 backdrop-blur-[5px] p-5 sm:p-7">
+                <div className="relative z-10 max-w-md w-full rounded-2xl border border-[#D4AF37]/45 bg-[#07080C]/28 backdrop-blur-[5px] p-5 sm:p-7">
                   <p className="text-[10px] tracking-[0.25em] text-[#FDE68A] uppercase mb-1 [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]">
                     {tierInfo.code}
                   </p>
@@ -1848,6 +2004,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => {
+                      stopSymphony();
                       setPreviewUnboxingOpen(false);
                       handleRazorpayCheckout();
                     }}
