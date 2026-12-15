@@ -1,6 +1,45 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <rect width="64" height="64" rx="14" fill="#050507" />
-  <rect x="6" y="6" width="52" height="52" rx="11" stroke="#D4AF37" stroke-width="1.5" stroke-opacity="0.55" />
-  <path d="M32 13L36.2 26.8L50 31L36.2 35.2L32 49L27.8 35.2L14 31L27.8 26.8L32 13Z" fill="#D4AF37" />
-  <circle cx="32" cy="31" r="4" fill="#FFFBEB" />
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" fill="none">
+  <defs>
+    <radialGradient id="bgGlow" cx="50%" cy="45%" r="55%">
+      <stop offset="0%" stop-color="#1E180B" />
+      <stop offset="65%" stop-color="#090A0F" />
+      <stop offset="100%" stop-color="#050507" />
+    </radialGradient>
+    <linearGradient id="goldLeaf" x1="20%" y1="15%" x2="85%" y2="85%">
+      <stop offset="0%" stop-color="#FFFBEB" />
+      <stop offset="30%" stop-color="#FDE68A" />
+      <stop offset="65%" stop-color="#D4AF37" />
+      <stop offset="100%" stop-color="#926F14" />
+    </linearGradient>
+    <linearGradient id="goldMuted" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FDE68A" stop-opacity="0.75" />
+      <stop offset="100%" stop-color="#926F14" stop-opacity="0.35" />
+    </linearGradient>
+  </defs>
+
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#bgGlow)" stroke="url(#goldLeaf)" stroke-width="3" />
+  <rect x="20" y="20" width="216" height="216" rx="46" stroke="url(#goldMuted)" stroke-width="1.2" stroke-dasharray="4 4" />
+
+  <circle cx="128" cy="128" r="82" stroke="url(#goldMuted)" stroke-width="1.5" />
+  <circle cx="128" cy="128" r="66" stroke="url(#goldLeaf)" stroke-width="1.2" stroke-opacity="0.55" />
+
+  
+  <path d="M104 62 L112 46 L128 56 L144 46 L152 62 Z" fill="url(#goldLeaf)" />
+  <circle cx="112" cy="42" r="2.5" fill="#FFFBEB" />
+  <circle cx="128" cy="38" r="3" fill="#FFFBEB" />
+  <circle cx="144" cy="42" r="2.5" fill="#FFFBEB" />
+
+  
+  <path d="M128 68 L135 113 L180 120 L135 127 L128 172 L121 127 L76 120 L121 113 Z" fill="url(#goldLeaf)" />
+  <path d="M128 92 L139 109 L156 120 L139 131 L128 148 L117 131 L100 120 L117 109 Z" fill="#090A0F" stroke="url(#goldLeaf)" stroke-width="2" />
+  <circle cx="128" cy="120" r="5" fill="#FFFBEB" />
+
+  
+  <circle cx="72" cy="72" r="2" fill="#FDE68A" />
+  <circle cx="184" cy="72" r="2" fill="#FDE68A" />
+  <circle cx="72" cy="184" r="2" fill="#FDE68A" />
+  <circle cx="184" cy="184" r="2" fill="#FDE68A" />
+
+  
+  <text x="128" y="202" text-anchor="middle" fill="url(#goldLeaf)" font-family="Georgia, serif" font-size="15" font-weight="700" letter-spacing="4">ÉTOILE PRIVÉE</text>
 </svg>
