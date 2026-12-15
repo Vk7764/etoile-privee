@@ -192,7 +192,7 @@ function getInitials(recipient, sender) {
   return `${r} ✦ ${s}`;
 }
 
-function CelestialStageCanvas({ tier, recipientName, senderName, burstTrigger, onCanvasTap }) {
+function CelestialStageCanvas({ tier, recipientName, senderName, burstTrigger, onCanvasTap, showMonogram = true }) {
   const canvasRef = useRef(null);
   const sizeRef = useRef({ w: 600, h: 560, dpr: 1, isMobile: false });
   const fireworksRef = useRef([]);
@@ -432,18 +432,18 @@ function CelestialStageCanvas({ tier, recipientName, senderName, burstTrigger, o
       });
 
       // 5. Eternity Constellation Monogram in Upper Sky (Tier 4)
-      if (tier >= 4) {
+      if (tier >= 4 && showMonogram) {
         const emblem = getInitials(recipientName, senderName);
         ctx.save();
         const pulse = 0.8 + Math.sin(frame * 0.04) * 0.2;
-        ctx.font = isMobile ? '600 24px Georgia, serif' : '600 30px Georgia, serif';
+        ctx.font = isMobile ? '600 22px Georgia, serif' : '600 28px Georgia, serif';
         ctx.textAlign = 'center';
         ctx.fillStyle = `rgba(254, 243, 199, ${0.9 * pulse})`;
-        ctx.fillText(emblem, w * 0.5, isMobile ? 86 : 96);
+        ctx.fillText(emblem, w * 0.5, isMobile ? 64 : 74);
 
         ctx.font = '600 9px system-ui, sans-serif';
         ctx.fillStyle = 'rgba(212, 175, 55, 0.85)';
-        ctx.fillText('ETERNITY CONSTELLATION MONOGRAM', w * 0.5, isMobile ? 102 : 114);
+        ctx.fillText('ETERNITY CONSTELLATION MONOGRAM', w * 0.5, isMobile ? 80 : 92);
         ctx.restore();
 
         if (Math.random() < (isMobile ? 0.03 : 0.045)) {
@@ -536,7 +536,7 @@ function CelestialStageCanvas({ tier, recipientName, senderName, burstTrigger, o
         window.removeEventListener('resize', updateDimensions);
       }
     };
-  }, [tier, recipientName, senderName, spawnFirework]);
+  }, [tier, recipientName, senderName, spawnFirework, showMonogram]);
 
   const handleTap = (e) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -728,6 +728,39 @@ export default function App() {
       setIsPlayingAudio(true);
     } catch {
       // Audio blocked or unsupported
+    }
+  }, []);
+
+  const playSealFlourish = useCallback(() => {
+    try {
+      if (!audioCtxRef.current) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        audioCtxRef.current = new AudioCtx();
+      }
+      const ctx = audioCtxRef.current;
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+
+      const chimeNotes = [523.25, 659.25, 783.99, 987.77, 1046.5];
+      chimeNotes.forEach((freq, idx) => {
+        const t = ctx.currentTime + idx * 0.085;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, t);
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.exponentialRampToValueAtTime(0.085, t + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.0005, t + 1.1);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.onended = () => {
+          osc.disconnect();
+          gain.disconnect();
+        };
+        osc.start(t);
+        osc.stop(t + 1.15);
+      });
+    } catch {
+      // Ignore if audio blocked
     }
   }, []);
 
@@ -1085,6 +1118,7 @@ export default function App() {
             <button
               onClick={() => {
                 setVaultOpened(true);
+                playSealFlourish();
                 setBurstTrigger((n) => n + 1);
                 startSymphony(tierInfo.tier);
               }}
@@ -1730,13 +1764,26 @@ export default function App() {
                 <Lock className="w-3.5 h-3.5 text-[#D4AF37]" />
                 Recipient Unboxing Preview • Unsettled Draft
               </span>
-              <button
-                type="button"
-                onClick={() => setPreviewUnboxingOpen(false)}
-                className="p-1.5 rounded-full text-[#FAF6EE]/70 hover:text-[#FAF6EE] cursor-pointer touch-manipulation"
-              >
-                <X className="w-5 h-5" />
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={toggleSymphony}
+                  className="p-1.5 rounded-full text-[#FDE68A]/80 hover:text-[#FDE68A] cursor-pointer touch-manipulation"
+                  title={isPlayingAudio ? 'Mute Symphony' : 'Play Symphony'}
+                >
+                  {isPlayingAudio ? <Volume2 className="w-4 h-4 text-[#D4AF37]" /> : <VolumeX className="w-4 h-4" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    stopSymphony();
+                    setPreviewUnboxingOpen(false);
+                  }}
+                  className="p-1.5 rounded-full text-[#FAF6EE]/70 hover:text-[#FAF6EE] cursor-pointer touch-manipulation"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
             </div>
 
             <div className="relative flex-1 min-h-[450px] sm:min-h-[500px] overflow-y-auto flex items-center justify-center p-4 sm:p-6 text-center">
@@ -1745,6 +1792,7 @@ export default function App() {
                 recipientName={recipientName}
                 senderName={senderName}
                 burstTrigger={burstTrigger}
+                showMonogram={false}
               />
 
               {!previewSealBroken ? (
@@ -1767,6 +1815,7 @@ export default function App() {
                     onClick={() => {
                       setPreviewSealBroken(true);
                       setBurstTrigger((n) => n + 1);
+                      playSealFlourish();
                       startSymphony(tierInfo.tier);
                     }}
                     className="mx-auto my-3 w-28 h-28 rounded-full bg-gradient-to-br from-[#FDE68A] via-[#D4AF37] to-[#926F14] p-1 shadow-[0_0_40px_rgba(212,175,55,0.45)] active:scale-95 hover:scale-105 transition-transform cursor-pointer touch-manipulation"
