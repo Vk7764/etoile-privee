@@ -1,12 +1,15 @@
 import os
+import json
 import uuid
 import hmac
 import hashlib
 import sqlite3
+import contextlib
+import urllib.request
+import urllib.error
 from datetime import datetime, timezone
 from typing import Optional
 
-import razorpay
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -15,13 +18,18 @@ from pydantic import BaseModel, Field
 
 load_dotenv()
 
-RAZORPAY_KEY_ID = os.getenv("RAZORPAY_KEY_ID", "").strip()
-RAZORPAY_KEY_SECRET = os.getenv("RAZORPAY_KEY_SECRET", "").strip()
-RAZORPAY_CURRENCY = os.getenv("RAZORPAY_CURRENCY", "INR").strip().upper()
+PAYMENT_GATEWAY = "cashfree"
+
+# Cashfree Config (PG v3)
+CASHFREE_APP_ID = os.getenv("CASHFREE_APP_ID", "").strip()
+CASHFREE_SECRET_KEY = os.getenv("CASHFREE_SECRET_KEY", "").strip()
+CASHFREE_ENV = os.getenv("CASHFREE_ENV", "PROD").strip().upper()  # SANDBOX or PROD
+
+# Currency & Conversion Config
+PAYMENT_CURRENCY = os.getenv("CASHFREE_CURRENCY", os.getenv("RAZORPAY_CURRENCY", "INR")).strip().upper()
 USD_TO_INR_RATE = float(os.getenv("USD_TO_INR_RATE", "85"))
 FRONTEND_URL = os.getenv("FRONTEND_URL", "https://etoile-privee.vercel.app").strip()
 
-# Use writable /tmp storage on Render/Linux so it never conflicts with git files
 if os.name != "nt" and os.path.isdir("/tmp"):
     DB_PATH = "/tmp/etoile_vault.db"
 else:
@@ -59,39 +67,114 @@ async def global_exception_handler(request: Request, exc: Exception):
     )
 
 
-def get_db():
-    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
+@contextlib.contextmanager
+def db_session():
+    conn = sqlite3.connect(DB_PATH, timeout=30.0, check_same_thread=False)
     conn.row_factory = sqlite3.Row
-    return conn
+    conn.execute("PRAGMA busy_timeout = 30000")
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+CREATE_TRIBUTES_SQL = """
+CREATE TABLE IF NOT EXISTS tributes (
+    token TEXT PRIMARY KEY,
+    serial_id TEXT UNIQUE NOT NULL,
+    recipient_name TEXT NOT NULL,
+    sender_name TEXT NOT NULL,
+    relationship TEXT NOT NULL,
+    nickname TEXT,
+    dedication_date TEXT DEFAULT 'December 25, 2026',
+    star_alignment TEXT DEFAULT 'Lyra • Vega Zenith',
+    symphony_id TEXT DEFAULT 'celesta',
+    memory_note TEXT DEFAULT '',
+    message TEXT NOT NULL,
+    amount_usd INTEGER NOT NULL,
+    amount_subunits INTEGER NOT NULL DEFAULT 0,
+    currency TEXT NOT NULL DEFAULT 'INR',
+    show_amount INTEGER NOT NULL DEFAULT 1,
+    gateway TEXT NOT NULL DEFAULT 'razorpay',
+    razorpay_order_id TEXT NOT NULL DEFAULT '',
+    razorpay_payment_id TEXT,
+    status TEXT NOT NULL DEFAULT 'PENDING',
+    created_at TEXT NOT NULL,
+    verified_at TEXT
+)
+"""
 
 
 def init_db():
-    conn = get_db()
-    conn.execute(
-        """
-        CREATE TABLE IF NOT EXISTS tributes (
-            token TEXT PRIMARY KEY,
-            serial_id TEXT UNIQUE NOT NULL,
-            recipient_name TEXT NOT NULL,
-            sender_name TEXT NOT NULL,
-            relationship TEXT NOT NULL,
-            nickname TEXT,
-            memory_note TEXT,
-            message TEXT NOT NULL,
-            amount_usd INTEGER NOT NULL,
-            amount_subunits INTEGER NOT NULL,
-            currency TEXT NOT NULL,
-            show_amount INTEGER NOT NULL DEFAULT 1,
-            razorpay_order_id TEXT UNIQUE NOT NULL,
-            razorpay_payment_id TEXT,
-            status TEXT NOT NULL DEFAULT 'PENDING',
-            created_at TEXT NOT NULL,
-            verified_at TEXT
+    with db_session() as conn:
+        conn.execute("PRAGMA journal_mode = WAL")
+        conn.execute(CREATE_TRIBUTES_SQL)
+
+        cols_info = conn.execute("PRAGMA table_info(tributes)").fetchall()
+        expected_cols = {
+            "token",
+            "serial_id",
+            "recipient_name",
+            "sender_name",
+            "relationship",
+            "nickname",
+            "dedication_date",
+            "star_alignment",
+            "symphony_id",
+            "memory_note",
+            "message",
+            "amount_usd",
+            "amount_subunits",
+            "currency",
+            "show_amount",
+            "gateway",
+            "razorpay_order_id",
+            "razorpay_payment_id",
+            "status",
+            "created_at",
+            "verified_at",
+        }
+
+        # Detect any old NOT NULL columns (like charged_currency) and rebuild cleanly
+        has_legacy_not_null = any(
+            (row["name"] not in expected_cols and row["notnull"] == 1 and row["dflt_value"] is None)
+            for row in cols_info
         )
-        """
-    )
-    conn.commit()
-    conn.close()
+
+        if has_legacy_not_null:
+            conn.execute("DROP TABLE IF EXISTS tributes_legacy")
+            conn.execute("ALTER TABLE tributes RENAME TO tributes_legacy")
+            conn.execute(CREATE_TRIBUTES_SQL)
+            common_cols = [row["name"] for row in cols_info if row["name"] in expected_cols]
+            if common_cols:
+                cols_csv = ", ".join(common_cols)
+                conn.execute(
+                    f"INSERT INTO tributes ({cols_csv}) SELECT {cols_csv} FROM tributes_legacy"
+                )
+            conn.execute("DROP TABLE tributes_legacy")
+            cols_info = conn.execute("PRAGMA table_info(tributes)").fetchall()
+
+        existing_cols = {row["name"] for row in cols_info}
+        migrations = [
+            ("dedication_date", "TEXT DEFAULT 'December 25, 2026'"),
+            ("star_alignment", "TEXT DEFAULT 'Lyra • Vega Zenith'"),
+            ("symphony_id", "TEXT DEFAULT 'celesta'"),
+            ("memory_note", "TEXT DEFAULT ''"),
+            ("amount_subunits", "INTEGER NOT NULL DEFAULT 0"),
+            ("currency", "TEXT NOT NULL DEFAULT 'INR'"),
+            ("show_amount", "INTEGER NOT NULL DEFAULT 1"),
+            ("gateway", "TEXT NOT NULL DEFAULT 'razorpay'"),
+            ("razorpay_order_id", "TEXT NOT NULL DEFAULT ''"),
+            ("razorpay_payment_id", "TEXT"),
+            ("verified_at", "TEXT"),
+        ]
+        for col_name, col_def in migrations:
+            if col_name not in existing_cols:
+                conn.execute(f"ALTER TABLE tributes ADD COLUMN {col_name} {col_def}")
 
 
 init_db()
@@ -102,69 +185,256 @@ class CreateOrderRequest(BaseModel):
     sender_name: str = Field(..., min_length=1, max_length=120)
     relationship: str = Field(..., min_length=1, max_length=80)
     nickname: Optional[str] = Field(default="", max_length=120)
+    dedication_date: Optional[str] = Field(default="December 25, 2026", max_length=80)
+    star_alignment: Optional[str] = Field(default="Lyra • Vega Zenith", max_length=100)
+    symphony_id: Optional[str] = Field(default="celesta", max_length=40)
     memory_note: Optional[str] = Field(default="", max_length=300)
     message: str = Field(..., min_length=5, max_length=2500)
     amount_usd: int = Field(..., ge=1000, le=5500)
     show_amount: bool = True
+    is_live_test: bool = False
 
 
 class VerifyPaymentRequest(BaseModel):
     token: str
-    razorpay_order_id: str
-    razorpay_payment_id: str
-    razorpay_signature: str
+    gateway: Optional[str] = "cashfree"
+    cashfree_order_id: Optional[str] = ""
+
+
+def cashfree_api_request(method: str, path: str, payload: Optional[dict] = None) -> dict:
+    base_url = (
+        "https://api.cashfree.com/pg"
+        if CASHFREE_ENV == "PROD"
+        else "https://sandbox.cashfree.com/pg"
+    )
+    url = f"{base_url}{path}"
+    data_bytes = json.dumps(payload).encode("utf-8") if payload is not None else None
+    req = urllib.request.Request(
+        url,
+        data=data_bytes,
+        method=method,
+        headers={
+            "x-client-id": CASHFREE_APP_ID,
+            "x-client-secret": CASHFREE_SECRET_KEY,
+            "x-api-version": "2023-08-01",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        err_body = e.read().decode("utf-8", errors="ignore")
+        raise HTTPException(status_code=400, detail=f"Cashfree API error: {err_body or str(e)}")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Cashfree connection failed: {str(e)}")
+
+
+def is_local_request(request: Request) -> bool:
+    client_host = request.client.host if request.client else ""
+    origin = request.headers.get("origin", "")
+    host_header = request.headers.get("host", "")
+    local_tokens = ("127.0.0.1", "localhost", "::1")
+    return (
+        client_host in local_tokens
+        or any(tok in origin for tok in local_tokens)
+        or any(tok in host_header for tok in local_tokens)
+    )
 
 
 @app.get("/")
 def health_check():
-    return {"status": "online", "service": "Étoile Privée Secure Vault"}
+    return {
+        "status": "online",
+        "service": "Étoile Privée Secure Vault",
+        "gateway": PAYMENT_GATEWAY,
+    }
+
+
+@app.get("/api/config")
+def get_gateway_config():
+    return {
+        "gateway": "cashfree",
+        "currency": PAYMENT_CURRENCY,
+        "usd_to_inr_rate": USD_TO_INR_RATE,
+        "cashfree_env": "production" if CASHFREE_ENV == "PROD" else "sandbox",
+    }
 
 
 @app.post("/api/tributes/create-order")
 def create_tribute_order(payload: CreateOrderRequest):
-    if not RAZORPAY_KEY_ID or not RAZORPAY_KEY_SECRET:
-        raise HTTPException(status_code=500, detail="Razorpay secret key is not configured on server.")
-
-    if payload.amount_usd < 1000:
+    if not payload.is_live_test and payload.amount_usd < 1000:
         raise HTTPException(status_code=400, detail="Minimum monument commission is $1,000 USD.")
 
-    currency = RAZORPAY_CURRENCY
-    if currency == "INR":
-        amount_subunits = int(round(payload.amount_usd * USD_TO_INR_RATE * 100))
+    if not CASHFREE_APP_ID or not CASHFREE_SECRET_KEY:
+        raise HTTPException(
+            status_code=500,
+            detail="Cashfree credentials are not configured on server.",
+        )
+
+    if payload.is_live_test:
+        currency = "INR"
+        amount_subunits = 100  # Rs 1.00 live gateway verification test
     else:
-        amount_subunits = int(payload.amount_usd * 100)
+        currency = PAYMENT_CURRENCY
+        if currency == "INR":
+            amount_subunits = int(round(payload.amount_usd * USD_TO_INR_RATE * 100))
+        else:
+            amount_subunits = int(payload.amount_usd * 100)
 
     token = uuid.uuid4().hex
-    serial_id = f"EP-{uuid.uuid4().hex[:6].upper()}"
+    serial_id = f"EP-TEST-{uuid.uuid4().hex[:4].upper()}" if payload.is_live_test else f"EP-{uuid.uuid4().hex[:6].upper()}"
+    active_gateway = "cashfree"
+
+    cf_order_id = f"CF_{serial_id.replace('-', '_')}_{uuid.uuid4().hex[:4].upper()}"
+    order_amount = round(amount_subunits / 100.0, 2)
+    cf_resp = cashfree_api_request(
+        "POST",
+        "/orders",
+        {
+            "order_id": cf_order_id,
+            "order_amount": order_amount,
+            "order_currency": currency,
+            "customer_details": {
+                "customer_id": f"cust_{token[:12]}",
+                "customer_name": payload.sender_name[:60],
+                "customer_email": "patron@etoile-privee.app",
+                "customer_phone": "9999999999",
+            },
+            "order_meta": {
+                "return_url": f"{FRONTEND_URL}/?tribute={token}&cf_order_id={{order_id}}",
+            },
+            "order_note": (
+                f"Etoile Privee Rs 1 Live Test {serial_id}"
+                if payload.is_live_test
+                else f"Etoile Privee Monument {serial_id} for {payload.recipient_name[:40]}"
+            ),
+        },
+    )
+    payment_session_id = cf_resp.get("payment_session_id")
+    if not payment_session_id:
+        raise HTTPException(status_code=400, detail="Cashfree did not return a payment_session_id.")
+
+    gateway_order_id = cf_order_id
+    response_data = {
+        "gateway": "cashfree",
+        "cashfree_env": "production" if CASHFREE_ENV == "PROD" else "sandbox",
+        "payment_session_id": payment_session_id,
+        "order_id": cf_order_id,
+        "amount_subunits": amount_subunits,
+        "currency": currency,
+        "token": token,
+        "serial_id": serial_id,
+        "is_live_test": payload.is_live_test,
+    }
 
     try:
-        client = razorpay.Client(auth=(RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET))
-        rzp_order = client.order.create(
-            {
-                "amount": amount_subunits,
-                "currency": currency,
-                "receipt": serial_id,
-                "notes": {
-                    "token": token,
-                    "serial_id": serial_id,
-                    "recipient": payload.recipient_name,
-                    "sender": payload.sender_name,
-                },
-            }
+        with db_session() as conn:
+            conn.execute(
+                """
+                INSERT INTO tributes (
+                    token, serial_id, recipient_name, sender_name, relationship,
+                    nickname, dedication_date, star_alignment, symphony_id,
+                    memory_note, message, amount_usd, amount_subunits,
+                    currency, show_amount, gateway, razorpay_order_id, status, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)
+                """,
+                (
+                    token,
+                    serial_id,
+                    payload.recipient_name,
+                    payload.sender_name,
+                    payload.relationship,
+                    payload.nickname or "",
+                    payload.dedication_date or "December 25, 2026",
+                    payload.star_alignment or "Lyra • Vega Zenith",
+                    payload.symphony_id or "celesta",
+                    payload.memory_note or "",
+                    payload.message,
+                    payload.amount_usd,
+                    amount_subunits,
+                    currency,
+                    1 if payload.show_amount else 0,
+                    active_gateway,
+                    gateway_order_id,
+                    datetime.now(timezone.utc).isoformat(),
+                ),
+            )
+    except Exception as db_exc:
+        raise HTTPException(status_code=500, detail=f"Vault storage error: {str(db_exc)}")
+
+    return response_data
+
+
+@app.post("/api/tributes/verify-payment")
+def verify_tribute_payment(payload: VerifyPaymentRequest):
+    with db_session() as conn:
+        row = conn.execute("SELECT * FROM tributes WHERE token = ?", (payload.token,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Tribute record not found.")
+
+        cf_order_id = payload.cashfree_order_id or row["razorpay_order_id"]
+        if row["razorpay_order_id"] != cf_order_id:
+            raise HTTPException(status_code=400, detail="Cashfree Order ID mismatch.")
+
+        cf_order = cashfree_api_request("GET", f"/orders/{cf_order_id}")
+        if cf_order.get("order_status") != "PAID":
+            raise HTTPException(
+                status_code=400,
+                detail=f"Cashfree order status is '{cf_order.get('order_status')}', not PAID.",
+            )
+        payment_ref = str(cf_order.get("cf_order_id") or cf_order_id)
+        is_live_test = (row["amount_subunits"] == 100 and row["currency"] == "INR")
+
+        now_iso = datetime.now(timezone.utc).isoformat()
+        conn.execute(
+            """
+            UPDATE tributes
+            SET status = 'VERIFIED', razorpay_payment_id = ?, verified_at = ?
+            WHERE token = ?
+            """,
+            (payment_ref, now_iso, payload.token),
         )
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"Razorpay order creation failed: {str(exc)}")
+        serial_id = row["serial_id"]
 
-    try:
-        init_db()
-        conn = get_db()
+    return {
+        "verified": True,
+        "token": payload.token,
+        "serial_id": serial_id,
+        "is_live_test": is_live_test,
+    }
+
+
+@app.post("/api/tributes/dev-simulate-order")
+def simulate_localhost_order(payload: CreateOrderRequest, request: Request):
+    if not is_local_request(request):
+        raise HTTPException(
+            status_code=403,
+            detail="Localhost test simulator is strictly disabled in production.",
+        )
+
+    currency = PAYMENT_CURRENCY
+    amount_subunits = (
+        int(round(payload.amount_usd * USD_TO_INR_RATE * 100))
+        if currency == "INR"
+        else int(payload.amount_usd * 100)
+    )
+
+    token = uuid.uuid4().hex
+    serial_id = f"EP-SIM-{uuid.uuid4().hex[:4].upper()}"
+    now_iso = datetime.now(timezone.utc).isoformat()
+
+    with db_session() as conn:
         conn.execute(
             """
             INSERT INTO tributes (
                 token, serial_id, recipient_name, sender_name, relationship,
-                nickname, memory_note, message, amount_usd, amount_subunits,
-                currency, show_amount, razorpay_order_id, status, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)
+                nickname, dedication_date, star_alignment, symphony_id,
+                memory_note, message, amount_usd, amount_subunits,
+                currency, show_amount, gateway, razorpay_order_id, razorpay_payment_id,
+                status, created_at, verified_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'localhost_sim', ?, ?, 'VERIFIED', ?, ?)
             """,
             (
                 token,
@@ -173,87 +443,39 @@ def create_tribute_order(payload: CreateOrderRequest):
                 payload.sender_name,
                 payload.relationship,
                 payload.nickname or "",
+                payload.dedication_date or "December 25, 2026",
+                payload.star_alignment or "Lyra • Vega Zenith",
+                payload.symphony_id or "celesta",
                 payload.memory_note or "",
                 payload.message,
                 payload.amount_usd,
                 amount_subunits,
                 currency,
                 1 if payload.show_amount else 0,
-                rzp_order["id"],
-                datetime.now(timezone.utc).isoformat(),
+                f"sim_order_{token[:12]}",
+                f"sim_pay_{token[:12]}",
+                now_iso,
+                now_iso,
             ),
         )
-        conn.commit()
-        conn.close()
-    except Exception as db_exc:
-        raise HTTPException(status_code=500, detail=f"Vault storage error: {str(db_exc)}")
 
     return {
-        "key_id": RAZORPAY_KEY_ID,
-        "order_id": rzp_order["id"],
-        "amount_subunits": amount_subunits,
-        "currency": currency,
+        "verified": True,
         "token": token,
         "serial_id": serial_id,
     }
 
 
-@app.post("/api/tributes/verify-payment")
-def verify_tribute_payment(payload: VerifyPaymentRequest):
-    if not RAZORPAY_KEY_SECRET:
-        raise HTTPException(status_code=500, detail="Razorpay secret key missing on server.")
-
-    conn = get_db()
-    row = conn.execute("SELECT * FROM tributes WHERE token = ?", (payload.token,)).fetchone()
-    if not row:
-        conn.close()
-        raise HTTPException(status_code=404, detail="Tribute record not found.")
-
-    if row["razorpay_order_id"] != payload.razorpay_order_id:
-        conn.close()
-        raise HTTPException(status_code=400, detail="Order ID mismatch.")
-
-    expected_sig = hmac.new(
-        RAZORPAY_KEY_SECRET.encode("utf-8"),
-        f"{payload.razorpay_order_id}|{payload.razorpay_payment_id}".encode("utf-8"),
-        hashlib.sha256,
-    ).hexdigest()
-
-    if not hmac.compare_digest(expected_sig, payload.razorpay_signature):
-        conn.close()
-        raise HTTPException(status_code=400, detail="Invalid Razorpay payment signature.")
-
-    now_iso = datetime.now(timezone.utc).isoformat()
-    conn.execute(
-        """
-        UPDATE tributes
-        SET status = 'VERIFIED', razorpay_payment_id = ?, verified_at = ?
-        WHERE token = ?
-        """,
-        (payload.razorpay_payment_id, now_iso, payload.token),
-    )
-    conn.commit()
-    conn.close()
-
-    return {
-        "verified": True,
-        "token": payload.token,
-        "serial_id": row["serial_id"],
-    }
-
-
 @app.get("/api/tributes/{token}")
 def get_verified_tribute(token: str):
-    init_db()
-    conn = get_db()
-    row = conn.execute("SELECT * FROM tributes WHERE token = ?", (token,)).fetchone()
-    conn.close()
+    with db_session() as conn:
+        row = conn.execute("SELECT * FROM tributes WHERE token = ?", (token,)).fetchone()
 
     if not row:
         raise HTTPException(status_code=404, detail="Tribute link does not exist.")
 
     if row["status"] != "VERIFIED":
-        raise HTTPException(status_code=403, detail="This tribute has not been settled via Razorpay.")
+        raise HTTPException(status_code=403, detail="This tribute has not been settled yet.")
 
     return {
         "verified": True,
@@ -263,43 +485,35 @@ def get_verified_tribute(token: str):
         "sender_name": row["sender_name"],
         "relationship": row["relationship"],
         "nickname": row["nickname"],
+        "dedication_date": row["dedication_date"] or "December 25, 2026",
+        "star_alignment": row["star_alignment"] or "Lyra • Vega Zenith",
+        "symphony_id": row["symphony_id"] or "celesta",
         "memory_note": row["memory_note"],
         "message": row["message"],
         "amount_usd": row["amount_usd"],
         "show_amount": bool(row["show_amount"]),
+        "is_live_test": (row["amount_subunits"] == 100 and row["currency"] == "INR"),
     }
 
 
-@app.post("/api/webhooks/razorpay")
-async def razorpay_webhook(request: Request):
-    body = await request.body()
-    signature = request.headers.get("X-Razorpay-Signature", "")
-    if RAZORPAY_KEY_SECRET and signature:
-        expected = hmac.new(
-            RAZORPAY_KEY_SECRET.encode("utf-8"),
-            body,
-            hashlib.sha256,
-        ).hexdigest()
-        if not hmac.compare_digest(expected, signature):
-            raise HTTPException(status_code=400, detail="Invalid webhook signature.")
-
+@app.post("/api/webhooks/cashfree")
+async def cashfree_webhook(request: Request):
     data = await request.json()
-    if data.get("event") == "payment.captured":
-        payment_entity = data.get("payload", {}).get("payment", {}).get("entity", {})
-        order_id = payment_entity.get("order_id")
-        payment_id = payment_entity.get("id")
-        if order_id and payment_id:
-            init_db()
-            conn = get_db()
+    order_data = data.get("data", {}).get("order", {})
+    payment_data = data.get("data", {}).get("payment", {})
+    order_id = order_data.get("order_id")
+    payment_status = payment_data.get("payment_status")
+    cf_payment_id = str(payment_data.get("cf_payment_id") or order_id or "")
+
+    if order_id and payment_status == "SUCCESS":
+        with db_session() as conn:
             conn.execute(
                 """
                 UPDATE tributes
                 SET status = 'VERIFIED', razorpay_payment_id = ?, verified_at = ?
                 WHERE razorpay_order_id = ?
                 """,
-                (payment_id, datetime.now(timezone.utc).isoformat(), order_id),
+                (cf_payment_id, datetime.now(timezone.utc).isoformat(), order_id),
             )
-            conn.commit()
-            conn.close()
 
     return {"received": True}

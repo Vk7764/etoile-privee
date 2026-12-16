@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import QRCode from 'qrcode';
 import {
   Crown,
   Sparkles,
@@ -32,11 +33,17 @@ import {
   Mail,
   Clock,
   Send,
+  Music,
+  Archive,
+  Smartphone,
+  FlaskConical,
+  Zap,
 } from 'lucide-react';
 
 const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/$/, '');
 const MIN_USD = 1000;
 const MAX_USD = 5500;
+const VAULT_STORAGE_KEY = 'etoile_privee_minted_vault_v1';
 
 const ARCHETYPES = [
   { id: 'Lover / Soulmate', label: 'Lover / Soulmate', subtitle: 'Eternal romantic devotion' },
@@ -44,6 +51,30 @@ const ARCHETYPES = [
   { id: 'Family / Parents', label: 'Family / Parents', subtitle: 'Gratitude & family honor' },
   { id: 'Ride-or-Die Best Friend', label: 'Ride-or-Die Best Friend', subtitle: 'Unbreakable loyalty' },
   { id: 'VIP / Mentor', label: 'VIP / Mentor', subtitle: 'Milestone tribute' },
+];
+
+const SYMPHONIES = [
+  {
+    id: 'celesta',
+    name: 'Silent Night Celesta',
+    desc: 'Crystalline music-box chimes & warm string pad',
+    tempoMs: 780,
+    notes: [523.25, 659.25, 783.99, 659.25, 587.33, 698.46, 880.0, 783.99, 659.25, 523.25, 587.33, 493.88],
+  },
+  {
+    id: 'waltz',
+    name: 'Winter Waltz Strings',
+    desc: '3/4 grand ballroom waltz & velvet harmonic cello',
+    tempoMs: 640,
+    notes: [392.0, 493.88, 587.33, 659.25, 587.33, 493.88, 440.0, 523.25, 659.25, 783.99, 659.25, 523.25],
+  },
+  {
+    id: 'harp',
+    name: 'Starlight Royal Harp',
+    desc: 'Ascending celestial pentatonic harp & gold overtones',
+    tempoMs: 560,
+    notes: [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 880.0, 783.99, 659.25, 587.33, 659.25, 783.99],
+  },
 ];
 
 const RELATIONSHIP_THEMES = {
@@ -141,6 +172,10 @@ const RELATIONSHIP_THEMES = {
 
 function getRelationshipTheme(rel) {
   return RELATIONSHIP_THEMES[rel] || RELATIONSHIP_THEMES['Lover / Soulmate'];
+}
+
+function getSymphonyConfig(symphonyId) {
+  return SYMPHONIES.find((s) => s.id === symphonyId) || SYMPHONIES[0];
 }
 
 function getChristmasClock(now = new Date()) {
@@ -367,6 +402,59 @@ function buildLuxuryInvitationText({
     .join('\n');
 }
 
+function drawCrestOnCanvas(ctx, cx, cy, scale = 1) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(scale, scale);
+
+  // Outer gold medallion ring
+  ctx.strokeStyle = '#D4AF37';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(0, 0, 44, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(253, 230, 138, 0.45)';
+  ctx.lineWidth = 1;
+  ctx.setLineDash([4, 4]);
+  ctx.beginPath();
+  ctx.arc(0, 0, 36, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Crown silhouette above star
+  ctx.fillStyle = '#FDE68A';
+  ctx.beginPath();
+  ctx.moveTo(-14, -22);
+  ctx.lineTo(-9, -31);
+  ctx.lineTo(0, -25);
+  ctx.lineTo(9, -31);
+  ctx.lineTo(14, -22);
+  ctx.closePath();
+  ctx.fill();
+
+  // 4-point Polaris star
+  ctx.fillStyle = '#D4AF37';
+  ctx.beginPath();
+  ctx.moveTo(0, -20);
+  ctx.lineTo(5, -5);
+  ctx.lineTo(24, 0);
+  ctx.lineTo(5, 5);
+  ctx.lineTo(0, 24);
+  ctx.lineTo(-5, 5);
+  ctx.lineTo(-24, 0);
+  ctx.lineTo(-5, -5);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = '#FFFBEB';
+  ctx.beginPath();
+  ctx.arc(0, 0, 3.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+}
+
 function CelestialStageCanvas({
   tier,
   relationship,
@@ -522,7 +610,6 @@ function CelestialStageCanvas({
       ctx.save();
       ctx.scale(dpr, dpr);
 
-      // 1. Relationship-Driven Christmas Velvet Sky
       const bgGrad = ctx.createRadialGradient(w * 0.5, h * 0.3, 20, w * 0.5, h * 0.5, Math.max(w, h) * 0.88);
       bgGrad.addColorStop(0, relTheme.skyCenter);
       bgGrad.addColorStop(0.58, relTheme.skyMid);
@@ -530,14 +617,12 @@ function CelestialStageCanvas({
       ctx.fillStyle = bgGrad;
       ctx.fillRect(0, 0, w, h);
 
-      // 2. Warm Christmas Candlelight Horizon Glow at Bottom
       const horizonGrad = ctx.createLinearGradient(0, h * 0.76, 0, h);
       horizonGrad.addColorStop(0, 'rgba(212, 175, 55, 0)');
       horizonGrad.addColorStop(1, 'rgba(212, 175, 55, 0.11)');
       ctx.fillStyle = horizonGrad;
       ctx.fillRect(0, h * 0.76, w, h * 0.24);
 
-      // 3. Rotating Celestial Astrolabe Orbital Rings
       ctx.save();
       ctx.translate(w * 0.5, h * 0.5);
       const baseRadius = Math.min(w, h) * 0.43;
@@ -568,7 +653,6 @@ function CelestialStageCanvas({
       }
       ctx.restore();
 
-      // 4. Soft Ambient Bokeh Orbs
       bokehOrbsRef.current.forEach((orb) => {
         orb.y += orb.vy;
         if (orb.y < -0.1) orb.y = 1.1;
@@ -586,7 +670,6 @@ function CelestialStageCanvas({
       });
       ctx.globalAlpha = 1;
 
-      // 5. Relationship-Tinted Aurora Ribbons (Tier 2+)
       if (tier >= 2) {
         const stepX = isMobile ? 36 : 24;
         for (let band = 0; band < 3; band++) {
@@ -611,7 +694,6 @@ function CelestialStageCanvas({
         }
       }
 
-      // 6. Prismatic Light Rays (Tier 3+)
       if (tier >= 3) {
         ctx.save();
         ctx.translate(w * 0.5, h * 0.36);
@@ -636,7 +718,6 @@ function CelestialStageCanvas({
         ctx.restore();
       }
 
-      // 7. Constellation Lines & 4-Point Anchor Stars
       const cStars = constellationRef.current;
       ctx.strokeStyle = relTheme.ringColor;
       ctx.lineWidth = 1;
@@ -668,7 +749,6 @@ function CelestialStageCanvas({
         ctx.stroke();
       });
 
-      // 8. Eternity Constellation Monogram in Upper Sky (Tier 4, Main Stage)
       if (tier >= 4 && showMonogram) {
         const emblem = getInitials(recipientName, senderName);
         ctx.save();
@@ -698,7 +778,6 @@ function CelestialStageCanvas({
         spawnFirework(undefined, undefined, w, h);
       }
 
-      // 9. Shooting Meteors & Christmas Wish Stars
       meteorsRef.current = meteorsRef.current.filter((m) => m.life > 0.02);
       meteorsRef.current.forEach((m) => {
         m.x += m.vx;
@@ -717,7 +796,6 @@ function CelestialStageCanvas({
         ctx.stroke();
       });
 
-      // 10. Crystalline Christmas Snowfall & Golden Embers
       const [pR, pG, pB] = relTheme.particlePrimary;
       const [sR, sG, sB] = relTheme.particleSecondary;
       particlesRef.current.forEach((p) => {
@@ -735,7 +813,6 @@ function CelestialStageCanvas({
         const twinkle = 0.55 + Math.sin(frame * 0.05 + p.phase) * 0.45;
 
         if (p.isSnowflake && p.r > 2.2) {
-          // Delicate 6-point winter snow crystal
           ctx.strokeStyle = `rgba(255, 252, 245, ${twinkle * 0.85})`;
           ctx.lineWidth = 1;
           const arm = p.r * 1.45;
@@ -755,7 +832,6 @@ function CelestialStageCanvas({
         }
       });
 
-      // 11. GPU-Friendly Dual-Layer Radial Fireworks
       fireworksRef.current = fireworksRef.current.filter((fw) => fw.alpha > 0.03);
       fireworksRef.current.forEach((fw) => {
         fw.x += fw.vx;
@@ -810,9 +886,16 @@ function CelestialStageCanvas({
 }
 
 export default function App() {
-  const tributeToken = useMemo(() => {
+  const { tributeToken, callbackOrderId } = useMemo(() => {
     const params = new URLSearchParams(window.location.search);
-    return params.get('tribute')?.trim() || '';
+    return {
+      tributeToken: params.get('tribute')?.trim() || '',
+      callbackOrderId: params.get('cf_order_id')?.trim() || '',
+    };
+  }, []);
+
+  const isLocalhost = useMemo(() => {
+    return ['localhost', '127.0.0.1'].includes(window.location.hostname);
   }, []);
 
   const [xmasClock, setXmasClock] = useState(() => getChristmasClock(new Date()));
@@ -823,6 +906,21 @@ export default function App() {
     }, 1000);
     return () => clearInterval(timer);
   }, []);
+
+  const [gatewayConfig, setGatewayConfig] = useState({
+    gateway: 'cashfree',
+    cashfree_env: 'production',
+  });
+
+  const [mintedVault, setMintedVault] = useState(() => {
+    try {
+      const saved = localStorage.getItem(VAULT_STORAGE_KEY);
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [vaultDrawerOpen, setVaultDrawerOpen] = useState(false);
 
   const [verifying, setVerifying] = useState(Boolean(tributeToken));
   const [verifiedTribute, setVerifiedTribute] = useState(null);
@@ -835,6 +933,7 @@ export default function App() {
   const [senderName, setSenderName] = useState('Julian');
   const [dedicationDate, setDedicationDate] = useState('December 25, 2026');
   const [starAlignment, setStarAlignment] = useState(STAR_DEDICATIONS[0]);
+  const [symphonyId, setSymphonyId] = useState('celesta');
   const [memoryNote, setMemoryNote] = useState('Walking under the December lights when time stood still');
   const [message, setMessage] = useState(POETIC_TRIBUTES['Lover / Soulmate'][0]);
   const [tributeIdx, setTributeIdx] = useState(0);
@@ -846,6 +945,8 @@ export default function App() {
   const [previewSealBroken, setPreviewSealBroken] = useState(false);
 
   const [processingPayment, setProcessingPayment] = useState(false);
+  const [processingLiveTest, setProcessingLiveTest] = useState(false);
+  const [simulatingLocal, setSimulatingLocal] = useState(false);
   const [paymentError, setPaymentError] = useState('');
   const [settledData, setSettledData] = useState(null);
   const [copiedInvite, setCopiedInvite] = useState(false);
@@ -864,6 +965,9 @@ export default function App() {
     sender_name: senderName,
     relationship,
     nickname,
+    dedication_date: dedicationDate,
+    star_alignment: starAlignment,
+    symphony_id: symphonyId,
     memory_note: memoryNote,
     message,
     amount_usd: amountUsd,
@@ -874,9 +978,31 @@ export default function App() {
   const tierInfo = useMemo(() => getTierConfig(activeData.amount_usd), [activeData.amount_usd]);
   const activeRelTheme = useMemo(() => getRelationshipTheme(activeData.relationship), [activeData.relationship]);
 
-  // Pre-warm Render backend silently while user composes their monument
+  const saveToLocalVault = useCallback((record) => {
+    setMintedVault((prev) => {
+      const filtered = prev.filter((item) => item.token !== record.token);
+      const next = [record, ...filtered].slice(0, 20);
+      try {
+        localStorage.setItem(VAULT_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage quota errors
+      }
+      return next;
+    });
+  }, []);
+
   useEffect(() => {
-    fetch(`${API_URL}/`, { method: 'GET' }).catch(() => {});
+    fetch(`${API_URL}/api/config`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((cfg) => {
+        if (cfg && cfg.cashfree_env) {
+          setGatewayConfig({
+            gateway: 'cashfree',
+            cashfree_env: cfg.cashfree_env,
+          });
+        }
+      })
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -885,28 +1011,42 @@ export default function App() {
     setVerifying(true);
     setVerifyError('');
 
-    fetch(`${API_URL}/api/tributes/${encodeURIComponent(tributeToken)}`)
-      .then(async (res) => {
+    const verifyAndFetch = async () => {
+      try {
+        if (callbackOrderId) {
+          await fetch(`${API_URL}/api/tributes/verify-payment`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              token: tributeToken,
+              cashfree_order_id: callbackOrderId,
+            }),
+          }).catch(() => {});
+        }
+
+        const res = await fetch(`${API_URL}/api/tributes/${encodeURIComponent(tributeToken)}`);
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.verified) {
-          throw new Error(data.detail || 'This tribute has not been verified or settled via Razorpay.');
+          throw new Error(data.detail || 'This tribute has not been verified or settled yet.');
         }
         if (!cancelled) {
           setVerifiedTribute(data);
           setVerifying(false);
         }
-      })
-      .catch((err) => {
+      } catch (err) {
         if (!cancelled) {
           setVerifyError(err.message || 'Unverified or unpaid tribute.');
           setVerifying(false);
         }
-      });
+      }
+    };
+
+    verifyAndFetch();
 
     return () => {
       cancelled = true;
     };
-  }, [tributeToken]);
+  }, [tributeToken, callbackOrderId]);
 
   useEffect(() => {
     return () => {
@@ -948,7 +1088,7 @@ export default function App() {
     }
   }, []);
 
-  const startSymphony = useCallback((tierLevel = 1) => {
+  const startSymphony = useCallback((tierLevel = 1, selectedSymphonyId = 'celesta') => {
     try {
       if (!audioCtxRef.current) {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -961,7 +1101,8 @@ export default function App() {
 
       if (audioTimerRef.current) clearInterval(audioTimerRef.current);
 
-      const notes = [523.25, 659.25, 783.99, 659.25, 587.33, 698.46, 880.0, 783.99, 659.25, 523.25, 587.33, 493.88];
+      const symConfig = getSymphonyConfig(selectedSymphonyId);
+      const notes = symConfig.notes;
       let step = 0;
 
       const playStep = () => {
@@ -971,7 +1112,7 @@ export default function App() {
 
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
-        osc.type = 'sine';
+        osc.type = selectedSymphonyId === 'waltz' ? 'triangle' : 'sine';
         osc.frequency.setValueAtTime(freq, now);
         gain.gain.setValueAtTime(0.001, now);
         gain.gain.exponentialRampToValueAtTime(0.065, now + 0.04);
@@ -1003,7 +1144,7 @@ export default function App() {
           pad.stop(now + 2.25);
         }
 
-        if (tierLevel >= 3 && step % 3 === 0) {
+        if ((tierLevel >= 3 || selectedSymphonyId === 'harp') && step % 3 === 0) {
           const chime = ctx.createOscillator();
           const chimeGain = ctx.createGain();
           chime.type = 'sine';
@@ -1025,7 +1166,7 @@ export default function App() {
       };
 
       playStep();
-      audioTimerRef.current = setInterval(playStep, 780);
+      audioTimerRef.current = setInterval(playStep, symConfig.tempoMs);
       setIsPlayingAudio(true);
     } catch {
       // Audio blocked or unsupported
@@ -1044,7 +1185,14 @@ export default function App() {
     if (isPlayingAudio) {
       stopSymphony();
     } else {
-      startSymphony(tierInfo.tier);
+      startSymphony(tierInfo.tier, activeData.symphony_id || 'celesta');
+    }
+  };
+
+  const handleSelectSymphony = (newSymId) => {
+    setSymphonyId(newSymId);
+    if (isPlayingAudio) {
+      startSymphony(tierInfo.tier, newSymId);
     }
   };
 
@@ -1094,7 +1242,48 @@ export default function App() {
     setCardTilt({ rx: 0, ry: 0, gx: 50, gy: 50 });
   };
 
-  const handleRazorpayCheckout = async () => {
+  const finalizeSettledMonument = useCallback(
+    (verifyData, enforcedUsd, isLiveTest = false) => {
+      const finalShareUrl = `${window.location.origin}${window.location.pathname}?tribute=${verifyData.token}`;
+      const record = {
+        verified: true,
+        token: verifyData.token,
+        serial_id: verifyData.serial_id,
+        share_url: finalShareUrl,
+        recipient_name: recipientName.trim(),
+        sender_name: senderName.trim(),
+        relationship,
+        nickname: nickname.trim(),
+        dedication_date: dedicationDate.trim() || 'December 25, 2026',
+        star_alignment: starAlignment.trim() || 'Lyra • Vega Zenith',
+        symphony_id: symphonyId,
+        memory_note: memoryNote.trim(),
+        message: message.trim(),
+        amount_usd: enforcedUsd,
+        show_amount: showAmount,
+        is_live_test: isLiveTest || Boolean(verifyData.is_live_test),
+        minted_at: new Date().toISOString(),
+      };
+      setSettledData(record);
+      saveToLocalVault(record);
+      setBurstTrigger((n) => n + 1);
+    },
+    [
+      recipientName,
+      senderName,
+      relationship,
+      nickname,
+      dedicationDate,
+      starAlignment,
+      symphonyId,
+      memoryNote,
+      message,
+      showAmount,
+      saveToLocalVault,
+    ]
+  );
+
+  const handleCashfreeCheckout = async (isLiveTest = false) => {
     setPaymentError('');
     const enforcedUsd = clampUsd(amountUsd);
     setAmountUsd(enforcedUsd);
@@ -1104,20 +1293,12 @@ export default function App() {
       return;
     }
 
-    if (!window.Razorpay) {
-      setPaymentError('Razorpay Checkout SDK failed to load. Please check your internet connection and refresh.');
-      return;
+    if (isLiveTest) {
+      setProcessingLiveTest(true);
+    } else {
+      setProcessingPayment(true);
     }
 
-    const enrichedMemory = [
-      memoryNote.trim(),
-      dedicationDate.trim() ? `Date: ${dedicationDate.trim()}` : '',
-      starAlignment.trim() ? `Star: ${starAlignment.trim()}` : '',
-    ]
-      .filter(Boolean)
-      .join(' • ');
-
-    setProcessingPayment(true);
     try {
       const orderRes = await fetch(`${API_URL}/api/tributes/create-order`, {
         method: 'POST',
@@ -1127,162 +1308,186 @@ export default function App() {
           sender_name: senderName.trim(),
           relationship,
           nickname: nickname.trim(),
-          memory_note: enrichedMemory,
+          dedication_date: dedicationDate.trim() || 'December 25, 2026',
+          star_alignment: starAlignment.trim() || 'Lyra • Vega Zenith',
+          symphony_id: symphonyId,
+          memory_note: memoryNote.trim(),
           message: message.trim(),
           amount_usd: enforcedUsd,
           show_amount: showAmount,
+          is_live_test: isLiveTest,
         }),
       });
 
       const orderData = await orderRes.json();
       if (!orderRes.ok) {
-        throw new Error(orderData.detail || 'Could not initialize Razorpay order.');
+        throw new Error(orderData.detail || 'Could not initialize Cashfree payment order.');
       }
 
-      const options = {
-        key: orderData.key_id,
-        amount: orderData.amount_subunits,
-        currency: orderData.currency,
-        name: 'Étoile Privée',
-        description: `Bespoke Christmas Monument (${formatUsd(enforcedUsd)})`,
-        order_id: orderData.order_id,
-        theme: { color: '#D4AF37' },
-        prefill: {
-          name: senderName.trim(),
-        },
-        modal: {
-          ondismiss: () => {
-            setProcessingPayment(false);
-          },
-        },
-        handler: async (rzpResponse) => {
-          try {
-            const verifyRes = await fetch(`${API_URL}/api/tributes/verify-payment`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                token: orderData.token,
-                razorpay_order_id: rzpResponse.razorpay_order_id,
-                razorpay_payment_id: rzpResponse.razorpay_payment_id,
-                razorpay_signature: rzpResponse.razorpay_signature,
-              }),
-            });
-            const verifyData = await verifyRes.json();
-            if (!verifyRes.ok || !verifyData.verified) {
-              throw new Error(verifyData.detail || 'Cryptographic payment verification failed.');
-            }
+      if (!window.Cashfree) {
+        throw new Error('Cashfree SDK failed to load. Please check your internet connection and refresh.');
+      }
 
-            const finalShareUrl = `${window.location.origin}${window.location.pathname}?tribute=${verifyData.token}`;
-            setSettledData({
-              token: verifyData.token,
-              serial_id: verifyData.serial_id,
-              share_url: finalShareUrl,
-              recipient_name: recipientName.trim(),
-              sender_name: senderName.trim(),
-              relationship,
-              nickname: nickname.trim(),
-              dedication_date: dedicationDate.trim(),
-              star_alignment: starAlignment.trim(),
-              message: message.trim(),
-              amount_usd: enforcedUsd,
-              show_amount: showAmount,
-            });
-            setBurstTrigger((n) => n + 1);
-          } catch (verifyErr) {
-            setPaymentError(verifyErr.message || 'Payment verification failed.');
-          } finally {
-            setProcessingPayment(false);
-          }
-        },
-      };
-
-      const rzp = new window.Razorpay(options);
-      rzp.on('payment.failed', (resp) => {
-        setPaymentError(resp?.error?.description || 'Payment failed or declined.');
-        setProcessingPayment(false);
+      const cashfree = window.Cashfree({
+        mode: orderData.cashfree_env || gatewayConfig.cashfree_env || 'production',
       });
-      rzp.open();
+
+      const result = await cashfree.checkout({
+        paymentSessionId: orderData.payment_session_id,
+        redirectTarget: '_modal',
+      });
+
+      if (result && result.error) {
+        throw new Error(result.error.message || 'Cashfree payment cancelled or failed.');
+      }
+
+      const verifyRes = await fetch(`${API_URL}/api/tributes/verify-payment`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          token: orderData.token,
+          cashfree_order_id: orderData.order_id,
+        }),
+      });
+      const verifyData = await verifyRes.json();
+      if (!verifyRes.ok || !verifyData.verified) {
+        throw new Error(verifyData.detail || 'Cashfree payment verification failed.');
+      }
+
+      finalizeSettledMonument(verifyData, enforcedUsd, isLiveTest);
     } catch (err) {
-      setPaymentError(err.message || 'Unable to connect to payment vault server.');
+      setPaymentError(err.message || 'Unable to complete Cashfree payment.');
+    } finally {
       setProcessingPayment(false);
+      setProcessingLiveTest(false);
     }
   };
 
-  const handleDownloadKeepsake = (dataObj) => {
+  const handleLocalhostSimulate = async () => {
+    setPaymentError('');
+    const enforcedUsd = clampUsd(amountUsd);
+    setAmountUsd(enforcedUsd);
+
+    if (!recipientName.trim() || !senderName.trim() || message.trim().length < 5) {
+      setPaymentError('Please enter Recipient Name, Your Name, and a Tribute Message before simulating.');
+      return;
+    }
+
+    setSimulatingLocal(true);
+    try {
+      const res = await fetch(`${API_URL}/api/tributes/dev-simulate-order`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          recipient_name: recipientName.trim(),
+          sender_name: senderName.trim(),
+          relationship,
+          nickname: nickname.trim(),
+          dedication_date: dedicationDate.trim() || 'December 25, 2026',
+          star_alignment: starAlignment.trim() || 'Lyra • Vega Zenith',
+          symphony_id: symphonyId,
+          memory_note: memoryNote.trim(),
+          message: message.trim(),
+          amount_usd: enforcedUsd,
+          show_amount: showAmount,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.verified) {
+        throw new Error(data.detail || 'Localhost simulation failed.');
+      }
+      finalizeSettledMonument(data, enforcedUsd);
+    } catch (err) {
+      setPaymentError(err.message || 'Could not simulate localhost settlement. Is FastAPI running on port 8000?');
+    } finally {
+      setSimulatingLocal(false);
+    }
+  };
+
+  const handleDownloadKeepsake = async (dataObj, format = 'certificate') => {
     if (!dataObj || (!dataObj.verified && !dataObj.token)) return;
     const tInfo = getTierConfig(dataObj.amount_usd);
     const rTheme = getRelationshipTheme(dataObj.relationship);
+    const isStory = format === 'story';
+
+    const W = 1080;
+    const H = isStory ? 1920 : 1350;
 
     const canvas = document.createElement('canvas');
-    canvas.width = 1080;
-    canvas.height = 1350;
+    canvas.width = W;
+    canvas.height = H;
     const ctx = canvas.getContext('2d');
 
-    const grad = ctx.createRadialGradient(540, 360, 60, 540, 675, 950);
+    const grad = ctx.createRadialGradient(W / 2, H * 0.28, 60, W / 2, H * 0.5, H * 0.72);
     grad.addColorStop(0, rTheme.skyCenter);
-    grad.addColorStop(0.6, rTheme.skyMid);
+    grad.addColorStop(0.62, rTheme.skyMid);
     grad.addColorStop(1, '#040406');
     ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 1080, 1350);
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.fillStyle = 'rgba(253, 230, 138, 0.35)';
+    for (let i = 0; i < 42; i++) {
+      const sx = ((i * 257) % (W - 160)) + 80;
+      const sy = ((i * 389) % (H - 160)) + 80;
+      const sr = (i % 3) + 1.2;
+      ctx.beginPath();
+      ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     ctx.strokeStyle = '#D4AF37';
     ctx.lineWidth = 4;
-    ctx.strokeRect(44, 44, 992, 1262);
+    ctx.strokeRect(44, 44, W - 88, H - 88);
     ctx.strokeStyle = 'rgba(212, 175, 55, 0.42)';
     ctx.lineWidth = 1.5;
-    ctx.strokeRect(62, 62, 956, 1226);
+    ctx.strokeRect(62, 62, W - 124, H - 124);
 
-    ctx.save();
-    ctx.translate(540, 118);
-    ctx.fillStyle = '#D4AF37';
-    ctx.beginPath();
-    ctx.moveTo(0, -28);
-    ctx.lineTo(6, -6);
-    ctx.lineTo(28, 0);
-    ctx.lineTo(6, 6);
-    ctx.lineTo(0, 28);
-    ctx.lineTo(-6, 6);
-    ctx.lineTo(-28, 0);
-    ctx.lineTo(-6, -6);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
+    const topY = isStory ? 145 : 112;
+    drawCrestOnCanvas(ctx, W / 2, topY, isStory ? 1.15 : 0.95);
 
     ctx.fillStyle = '#D4AF37';
     ctx.font = '600 20px system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('ÉTOILE PRIVÉE  •  VERIFIED CHRISTMAS MONUMENT', 540, 178);
+    ctx.fillText('ÉTOILE PRIVÉE  •  VERIFIED CHRISTMAS MONUMENT', W / 2, topY + 76);
 
     ctx.fillStyle = tInfo.accent;
     ctx.font = '600 17px system-ui, sans-serif';
-    ctx.fillText(`${tInfo.code}  •  SERIAL #${dataObj.serial_id}`, 540, 214);
+    ctx.fillText(`${tInfo.code}  •  SERIAL #${dataObj.serial_id}`, W / 2, topY + 110);
+
+    const dateLine = `${dataObj.dedication_date || 'December 25, 2026'}  •  ${
+      dataObj.star_alignment || 'Lyra • Vega Zenith'
+    }`;
+    ctx.fillStyle = 'rgba(253, 230, 138, 0.85)';
+    ctx.font = '500 16px system-ui, sans-serif';
+    ctx.fillText(dateLine, W / 2, topY + 142);
 
     ctx.fillStyle = '#FEF3C7';
-    ctx.font = 'italic 50px Georgia, serif';
-    ctx.fillText(getInitials(dataObj.recipient_name, dataObj.sender_name), 540, 290);
+    ctx.font = 'italic 52px Georgia, serif';
+    ctx.fillText(getInitials(dataObj.recipient_name, dataObj.sender_name), W / 2, topY + 210);
 
     ctx.strokeStyle = 'rgba(212, 175, 55, 0.45)';
     ctx.beginPath();
-    ctx.moveTo(260, 326);
-    ctx.lineTo(820, 326);
+    ctx.moveTo(240, topY + 242);
+    ctx.lineTo(840, topY + 242);
     ctx.stroke();
 
+    const bodyStartY = topY + 295;
     ctx.fillStyle = 'rgba(250, 246, 238, 0.65)';
     ctx.font = '500 18px system-ui, sans-serif';
-    ctx.fillText('COMMISSIONED EXCLUSIVELY FOR', 540, 382);
+    ctx.fillText('COMMISSIONED EXCLUSIVELY FOR', W / 2, bodyStartY);
 
     ctx.fillStyle = '#FAF6EE';
-    ctx.font = '700 60px Georgia, serif';
-    ctx.fillText(dataObj.recipient_name, 540, 454);
+    ctx.font = '700 62px Georgia, serif';
+    ctx.fillText(dataObj.recipient_name, W / 2, bodyStartY + 72);
 
     if (dataObj.nickname) {
       ctx.fillStyle = '#D4AF37';
-      ctx.font = 'italic 25px Georgia, serif';
-      ctx.fillText(`“${dataObj.nickname}”`, 540, 502);
+      ctx.font = 'italic 26px Georgia, serif';
+      ctx.fillText(`“${dataObj.nickname}”`, W / 2, bodyStartY + 118);
     }
 
     ctx.fillStyle = '#F5EFE2';
-    ctx.font = 'italic 28px Georgia, serif';
+    ctx.font = isStory ? 'italic 31px Georgia, serif' : 'italic 27px Georgia, serif';
     const words = (dataObj.message || '').split(' ');
     const lines = [];
     let currentLine = '';
@@ -1297,33 +1502,68 @@ export default function App() {
     }
     if (currentLine) lines.push(currentLine);
 
-    let y = 578;
-    lines.slice(0, 10).forEach((line) => {
-      ctx.fillText(line, 540, y);
-      y += 44;
+    let y = bodyStartY + (isStory ? 210 : 185);
+    const maxLines = isStory ? 13 : 8;
+    const lineGap = isStory ? 50 : 42;
+    lines.slice(0, maxLines).forEach((line) => {
+      ctx.fillText(line, W / 2, y);
+      y += lineGap;
     });
+
+    const footerBaseY = isStory ? 1480 : 1035;
 
     if (dataObj.show_amount) {
       ctx.fillStyle = 'rgba(212, 175, 55, 0.14)';
-      ctx.fillRect(285, 1065, 510, 56);
+      ctx.fillRect(285, footerBaseY, 510, 52);
       ctx.strokeStyle = '#D4AF37';
       ctx.lineWidth = 1.5;
-      ctx.strokeRect(285, 1065, 510, 56);
+      ctx.strokeRect(285, footerBaseY, 510, 52);
       ctx.fillStyle = '#FDE68A';
-      ctx.font = '700 21px system-ui, sans-serif';
-      ctx.fillText(`VERIFIED ${formatUsd(dataObj.amount_usd)} CHRISTMAS TRIBUTE`, 540, 1100);
+      ctx.font = '700 20px system-ui, sans-serif';
+      const badgeLabel = dataObj.is_live_test
+        ? 'VERIFIED ₹1.00 LIVE GATEWAY TEST'
+        : `VERIFIED ${formatUsd(dataObj.amount_usd)} CHRISTMAS TRIBUTE`;
+      ctx.fillText(badgeLabel, W / 2, footerBaseY + 33);
     }
 
     ctx.fillStyle = '#FAF6EE';
     ctx.font = 'italic 32px Georgia, serif';
-    ctx.fillText(`Devotedly yours, ${dataObj.sender_name}`, 540, 1185);
+    ctx.fillText(`Devotedly yours, ${dataObj.sender_name}`, W / 2, footerBaseY + 105);
 
-    ctx.fillStyle = 'rgba(212, 175, 55, 0.72)';
-    ctx.font = '500 15px system-ui, sans-serif';
-    ctx.fillText('CRYPTOGRAPHICALLY VERIFIED & MINTED BY ÉTOILE PRIVÉE ATELIER', 540, 1245);
+    const liveVaultUrl =
+      dataObj.share_url ||
+      `${window.location.origin}${window.location.pathname}?tribute=${encodeURIComponent(dataObj.token)}`;
+
+    try {
+      const qrCanvas = document.createElement('canvas');
+      await QRCode.toCanvas(qrCanvas, liveVaultUrl, {
+        width: 124,
+        margin: 1,
+        color: {
+          dark: '#090A0F',
+          light: '#FDE68A',
+        },
+      });
+      const qrX = W / 2 - 62;
+      const qrY = footerBaseY + 128;
+      ctx.strokeStyle = '#D4AF37';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(qrX - 6, qrY - 6, 136, 136);
+      ctx.drawImage(qrCanvas, qrX, qrY, 124, 124);
+
+      ctx.fillStyle = 'rgba(212, 175, 55, 0.85)';
+      ctx.font = '600 13px system-ui, sans-serif';
+      ctx.fillText('SCAN TO UNVEIL LIVE INTERACTIVE MONUMENT & SYMPHONY', W / 2, qrY + 154);
+    } catch {
+      ctx.fillStyle = 'rgba(212, 175, 55, 0.72)';
+      ctx.font = '500 15px system-ui, sans-serif';
+      ctx.fillText('CRYPTOGRAPHICALLY VERIFIED & MINTED BY ÉTOILE PRIVÉE ATELIER', W / 2, footerBaseY + 170);
+    }
 
     const link = document.createElement('a');
-    link.download = `Etoile-Privee-${dataObj.serial_id || 'Keepsake'}.png`;
+    link.download = isStory
+      ? `Etoile-Privee-Story-${dataObj.serial_id || 'Keepsake'}.png`
+      : `Etoile-Privee-24K-${dataObj.serial_id || 'Keepsake'}.png`;
     link.href = canvas.toDataURL('image/png');
     link.click();
   };
@@ -1345,7 +1585,7 @@ export default function App() {
           <p className="text-xs tracking-[0.28em] text-[#D4AF37] uppercase mb-2">Étoile Privée Christmas Vault</p>
           <h1 className="text-2xl font-serif text-[#FAF6EE]">Verifying Cryptographic Settlement...</h1>
           <p className="text-sm text-[#FAF6EE]/60 mt-2 max-w-md">
-            Confirming Razorpay payment signature and serial authenticity before unveiling this Christmas monument.
+            Confirming payment signature and serial authenticity before unveiling this Christmas monument.
           </p>
         </div>
       );
@@ -1361,7 +1601,7 @@ export default function App() {
             <p className="text-xs tracking-[0.25em] text-rose-400 uppercase mb-1">Access Denied • Unpaid Link</p>
             <h1 className="text-2xl font-serif text-[#FAF6EE] mb-3">Unverified Tribute Locked</h1>
             <p className="text-sm text-[#FAF6EE]/70 leading-relaxed mb-6">
-              {verifyError || 'This tribute link has not been settled via Razorpay and cannot be opened or downloaded.'}
+              {verifyError || 'This tribute link has not been settled yet and cannot be opened or downloaded.'}
             </p>
             <a
               href={window.location.pathname}
@@ -1376,6 +1616,7 @@ export default function App() {
     }
 
     const verifiedTheme = getRelationshipTheme(verifiedTribute.relationship);
+    const verifiedSymphony = getSymphonyConfig(verifiedTribute.symphony_id);
 
     if (!vaultOpened) {
       return (
@@ -1419,7 +1660,7 @@ export default function App() {
                 setVaultOpened(true);
                 setBurstTrigger((n) => n + 1);
                 playSealFlourish();
-                startSymphony(tierInfo.tier);
+                startSymphony(tierInfo.tier, verifiedTribute.symphony_id || 'celesta');
               }}
               className="group relative mx-auto my-4 w-32 h-32 sm:w-36 sm:h-36 rounded-full bg-gradient-to-br from-[#FDE68A] via-[#D4AF37] to-[#926F14] p-1 shadow-[0_0_50px_rgba(212,175,55,0.45)] active:scale-95 hover:scale-105 transition-transform cursor-pointer touch-manipulation"
             >
@@ -1432,8 +1673,8 @@ export default function App() {
             </button>
 
             <p className="text-xs text-[#FAF6EE]/85 [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]">
-              Sent early by <span className="text-[#FAF6EE] font-medium">{verifiedTribute.sender_name}</span> • Serial #
-              {verifiedTribute.serial_id}
+              Sent by <span className="text-[#FAF6EE] font-medium">{verifiedTribute.sender_name}</span> •{' '}
+              {verifiedSymphony.name} • Serial #{verifiedTribute.serial_id}
             </p>
           </div>
         </div>
@@ -1481,7 +1722,7 @@ export default function App() {
               ) : (
                 <VolumeX className="w-3.5 h-3.5 text-[#FAF6EE]/70" />
               )}
-              <span>{isPlayingAudio ? 'Symphony On' : 'Play Symphony'}</span>
+              <span>{isPlayingAudio ? `${verifiedSymphony.name} On` : 'Play Symphony'}</span>
             </button>
           </div>
         </div>
@@ -1489,10 +1730,10 @@ export default function App() {
         <div className="relative z-10 max-w-2xl w-full mx-auto my-6 sm:my-8 rounded-3xl border border-[#D4AF37]/45 bg-[#07080C]/28 backdrop-blur-[5px] p-6 sm:p-10 text-center shadow-[0_0_80px_rgba(0,0,0,0.6)]">
           <EtoileBrandLogo size={44} className="mx-auto mb-3" />
 
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#050507]/55 border border-[#D4AF37]/40 text-[10px] tracking-[0.18em] text-[#FDE68A] uppercase mb-3">
-            <Clock className="w-3 h-3 text-[#D4AF37]" />
-            <span>{xmasClock.badgeText}</span>
-          </div>
+          <p className="text-[10px] tracking-[0.24em] text-[#FDE68A] uppercase mb-1.5 [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]">
+            {verifiedTribute.dedication_date || 'December 25, 2026'} •{' '}
+            {verifiedTribute.star_alignment || 'Lyra • Vega Zenith'}
+          </p>
 
           <h1 className="text-2xl sm:text-5xl font-serif text-[#FAF6EE] mb-2 [text-shadow:0_2px_14px_rgba(0,0,0,0.98)]">
             Merry Christmas, {verifiedTribute.recipient_name}
@@ -1529,7 +1770,9 @@ export default function App() {
           {verifiedTribute.show_amount && (
             <div className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-[#D4AF37]/55 bg-[#050507]/55 text-[#FDE68A] text-xs font-semibold tracking-wider uppercase mb-5">
               <Crown className="w-4 h-4 text-[#D4AF37]" />
-              Verified {formatUsd(verifiedTribute.amount_usd)} Christmas Tribute
+              {verifiedTribute.is_live_test
+                ? 'Verified ₹1.00 Live Gateway Test Monument'
+                : `Verified ${formatUsd(verifiedTribute.amount_usd)} Christmas Tribute`}
             </div>
           )}
 
@@ -1537,17 +1780,24 @@ export default function App() {
             Devotedly yours, <span className="text-[#FDE68A] font-semibold">{verifiedTribute.sender_name}</span>
           </p>
 
-          <div className="mt-7 pt-5 border-t border-[#D4AF37]/30 flex flex-col sm:flex-row items-center justify-center gap-3">
+          <div className="mt-7 pt-5 border-t border-[#D4AF37]/30 flex flex-wrap items-center justify-center gap-2.5">
             <button
-              onClick={() => handleDownloadKeepsake({ ...verifiedTribute, verified: true })}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#D4AF37] text-[#050507] font-semibold text-sm hover:bg-[#E5C158] transition cursor-pointer touch-manipulation"
+              onClick={() => handleDownloadKeepsake({ ...verifiedTribute, verified: true }, 'certificate')}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-[#D4AF37] text-[#050507] font-semibold text-xs sm:text-sm hover:bg-[#E5C158] transition cursor-pointer touch-manipulation"
             >
               <Download className="w-4 h-4" />
-              Download 24K Keepsake (.PNG)
+              24K Keepsake + QR (.PNG)
+            </button>
+            <button
+              onClick={() => handleDownloadKeepsake({ ...verifiedTribute, verified: true }, 'story')}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-[#D4AF37]/55 bg-[#12100A]/80 text-[#FDE68A] font-semibold text-xs sm:text-sm hover:border-[#D4AF37] transition cursor-pointer touch-manipulation"
+            >
+              <Smartphone className="w-4 h-4 text-[#D4AF37]" />
+              9:16 Story Card (.PNG)
             </button>
             <a
               href={window.location.pathname}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl border border-[#D4AF37]/45 bg-[#090A0F]/75 text-[#FAF6EE] text-sm hover:border-[#D4AF37] transition"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-[#D4AF37]/40 bg-[#090A0F]/75 text-[#FAF6EE] text-xs sm:text-sm hover:border-[#D4AF37] transition"
             >
               <Gift className="w-4 h-4 text-[#D4AF37]" />
               Commission Your Own
@@ -1596,6 +1846,20 @@ export default function App() {
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
+              onClick={() => setVaultDrawerOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#D4AF37]/40 bg-[#0C0D12] text-[#FDE68A] text-xs hover:border-[#D4AF37] transition cursor-pointer touch-manipulation"
+            >
+              <Archive className="w-3.5 h-3.5 text-[#D4AF37]" />
+              <span>My Vault</span>
+              {mintedVault.length > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-[#D4AF37] text-[#050507] font-bold text-[10px]">
+                  {mintedVault.length}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
               onClick={() => {
                 setPreviewSealBroken(false);
                 setPreviewUnboxingOpen(true);
@@ -1606,6 +1870,7 @@ export default function App() {
               <span className="hidden sm:inline">Preview Unboxing</span>
               <span className="sm:hidden">Unbox</span>
             </button>
+
             <button
               onClick={toggleSymphony}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#D4AF37]/35 bg-[#0C0D12] text-xs text-[#FAF6EE] hover:border-[#D4AF37] transition cursor-pointer touch-manipulation"
@@ -1615,7 +1880,7 @@ export default function App() {
               ) : (
                 <Play className="w-3.5 h-3.5 text-[#D4AF37]" />
               )}
-              <span className="hidden sm:inline">{isPlayingAudio ? 'Pause Symphony' : 'Preview Symphony'}</span>
+              <span className="hidden md:inline">{isPlayingAudio ? 'Pause Symphony' : 'Preview Symphony'}</span>
             </button>
           </div>
         </div>
@@ -1634,7 +1899,7 @@ export default function App() {
           </div>
           <span className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-amber-500/35 bg-amber-500/10 text-amber-200 text-[11px] sm:text-xs">
             <Lock className="w-3.5 h-3.5 text-[#D4AF37]" />
-            Rich Christmas Invite &amp; 24K PNG Unlock on Settlement
+            Rich Invite, QR Keepsake &amp; Story Card Unlock on Settlement
           </span>
         </div>
 
@@ -1749,7 +2014,7 @@ export default function App() {
                 <span className="text-[#FAF6EE]/85">{tierInfo.visualDesc}</span>
                 <span className="inline-flex items-center gap-1.5 text-amber-300 font-medium">
                   <Lock className="w-3.5 h-3.5" />
-                  Unlocks After Razorpay Capture
+                  Unlocks After Cashfree Capture
                 </span>
               </div>
             </div>
@@ -1860,6 +2125,29 @@ export default function App() {
                     placeholder="Why they mean everything..."
                     className="w-full px-3 py-2 rounded-xl bg-[#07080B] border border-[#D4AF37]/25 text-base sm:text-sm text-[#FAF6EE] focus:outline-none focus:border-[#D4AF37]"
                   />
+                </div>
+              </div>
+
+              <div className="mb-3">
+                <label className="block text-[11px] text-[#FAF6EE]/65 mb-1.5 flex items-center gap-1">
+                  <Music className="w-3 h-3 text-[#D4AF37]" />
+                  Spatial Christmas Symphony (Plays on Seal Break)
+                </label>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {SYMPHONIES.map((sym) => (
+                    <button
+                      key={sym.id}
+                      type="button"
+                      onClick={() => handleSelectSymphony(sym.id)}
+                      className={`px-2.5 py-2 rounded-xl text-[11px] border text-left transition cursor-pointer touch-manipulation ${
+                        symphonyId === sym.id
+                          ? 'bg-[#D4AF37]/20 border-[#D4AF37] text-[#FDE68A] font-semibold'
+                          : 'bg-[#07080B] border-[#D4AF37]/20 text-[#FAF6EE]/75 hover:border-[#D4AF37]/50'
+                      }`}
+                    >
+                      <span className="block truncate">{sym.name}</span>
+                    </button>
+                  ))}
                 </div>
               </div>
 
@@ -1979,25 +2267,51 @@ export default function App() {
 
               <button
                 type="button"
-                disabled={processingPayment}
-                onClick={handleRazorpayCheckout}
+                disabled={processingPayment || processingLiveTest}
+                onClick={() => handleCashfreeCheckout(false)}
                 className="w-full py-3.5 px-5 rounded-xl bg-gradient-to-r from-[#FDE68A] via-[#D4AF37] to-[#B8860B] text-[#050507] font-bold text-sm tracking-wide flex items-center justify-center gap-2 shadow-[0_0_30px_rgba(212,175,55,0.3)] hover:brightness-105 transition cursor-pointer disabled:opacity-60 touch-manipulation"
               >
                 {processingPayment ? (
                   <>
                     <Sparkles className="w-4 h-4 animate-spin" />
-                    Connecting to Razorpay Vault...
+                    Connecting to Cashfree Vault...
                   </>
                 ) : (
                   <>
                     <CreditCard className="w-4 h-4" />
-                    Settle {formatUsd(clampUsd(amountUsd))} via Razorpay &amp; Unlock Invite
+                    Settle {formatUsd(clampUsd(amountUsd))} via Cashfree &amp; Unlock Invite
                   </>
                 )}
               </button>
 
+              <button
+                type="button"
+                disabled={processingPayment || processingLiveTest}
+                onClick={() => handleCashfreeCheckout(true)}
+                className="w-full mt-2.5 py-2.5 px-4 rounded-xl border border-sky-400/45 bg-sky-500/10 text-sky-200 font-semibold text-xs flex items-center justify-center gap-2 hover:bg-sky-500/20 transition cursor-pointer disabled:opacity-60 touch-manipulation"
+              >
+                <Zap className="w-3.5 h-3.5 text-sky-300" />
+                {processingLiveTest
+                  ? 'Opening ₹1.00 Live Cashfree Checkout...'
+                  : 'Test ₹1 Live Cashfree Payment (Verify Real UPI Flow)'}
+              </button>
+
+              {isLocalhost && (
+                <button
+                  type="button"
+                  disabled={simulatingLocal}
+                  onClick={handleLocalhostSimulate}
+                  className="w-full mt-2.5 py-2.5 px-4 rounded-xl border border-emerald-500/40 bg-emerald-500/10 text-emerald-200 font-semibold text-xs flex items-center justify-center gap-2 hover:bg-emerald-500/20 transition cursor-pointer touch-manipulation"
+                >
+                  <FlaskConical className="w-3.5 h-3.5 text-emerald-400" />
+                  {simulatingLocal
+                    ? 'Minting Localhost Test Monument...'
+                    : 'Simulate Settlement (Localhost Sandbox Test)'}
+                </button>
+              )}
+
               <p className="text-[11px] text-center text-[#FAF6EE]/55 mt-2.5">
-                Bespoke Christmas invitation, recipient vault link &amp; 24K PNG unlock upon Razorpay capture.
+                Bespoke invitation, recipient vault link, QR 24K PNG &amp; Story Card unlock upon capture.
               </p>
             </div>
           </section>
@@ -2032,13 +2346,13 @@ export default function App() {
                 icon: Volume2,
                 num: '03',
                 title: 'Spatial Celesta Symphony',
-                desc: 'Custom harmonic celesta and warm string score synthesized live the moment your recipient breaks the wax seal.',
+                desc: 'Custom harmonic score chosen by you and synthesized live the moment your recipient breaks the 24K wax seal.',
               },
               {
                 icon: Award,
                 num: '04',
-                title: '24K Archival PNG Keepsake',
-                desc: 'High-resolution 1080×1350 collector certificate embossed with our sovereign crest and verified tribute seal.',
+                title: '24K QR PNG & Story Card',
+                desc: 'High-resolution collector certificate and 9:16 Story Card embossed with our sovereign crest and scannable QR code.',
               },
             ].map((item) => {
               const IconComp = item.icon;
@@ -2067,7 +2381,7 @@ export default function App() {
                 val: 1000,
                 title: 'Sovereign Gold',
                 color: '#D4AF37',
-                perks: ['Christmas Snowfall & Bokeh', 'Embossed Gold Wax Seal', 'Solo Celesta Chimes', '24K Collector PNG'],
+                perks: ['Christmas Snowfall & Bokeh', 'Embossed Gold Wax Seal', 'Solo Celesta Chimes', '24K QR Collector PNG'],
               },
               {
                 price: '$2,000',
@@ -2121,6 +2435,95 @@ export default function App() {
           </div>
         </section>
       </main>
+
+      {/* My Minted Vault Drawer / Modal (localStorage Receipt Recovery) */}
+      {vaultDrawerOpen && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="max-w-lg w-full max-h-[88dvh] flex flex-col rounded-3xl border border-[#D4AF37]/50 bg-[#0B0C11] p-6 relative shadow-[0_0_80px_rgba(212,175,55,0.22)]">
+            <button
+              type="button"
+              onClick={() => setVaultDrawerOpen(false)}
+              className="absolute top-4 right-4 p-2 rounded-full text-[#FAF6EE]/60 hover:text-[#FAF6EE] cursor-pointer touch-manipulation"
+            >
+              <X className="w-5 h-5" />
+            </button>
+
+            <div className="flex items-center gap-2.5 mb-1">
+              <Archive className="w-5 h-5 text-[#D4AF37]" />
+              <h3 className="text-xl font-serif text-[#FAF6EE]">My Minted Monuments Vault</h3>
+            </div>
+            <p className="text-xs text-[#FAF6EE]/65 mb-4">
+              Your settled Christmas monuments are saved locally on this device so you never lose a link or keepsake.
+            </p>
+
+            {mintedVault.length === 0 ? (
+              <div className="py-10 text-center rounded-2xl border border-[#D4AF37]/20 bg-[#07080B]">
+                <Gem className="w-8 h-8 text-[#D4AF37]/60 mx-auto mb-2" />
+                <p className="text-sm font-serif text-[#FAF6EE]/80">No Settled Monuments Yet</p>
+                <p className="text-xs text-[#FAF6EE]/55 mt-1">
+                  Once you settle a tribute, your private link and QR keepsakes appear here automatically.
+                </p>
+              </div>
+            ) : (
+              <div className="flex-1 overflow-y-auto space-y-3 pr-1">
+                {mintedVault.map((item) => (
+                  <div
+                    key={item.token}
+                    className="rounded-2xl border border-[#D4AF37]/30 bg-[#07080B] p-4 flex flex-col gap-2.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <span className="text-[10px] tracking-[0.2em] text-[#D4AF37] uppercase font-semibold">
+                          Serial #{item.serial_id} • {formatUsd(item.amount_usd)}
+                        </span>
+                        <h4 className="text-base font-serif text-[#FAF6EE]">
+                          For {item.recipient_name}{' '}
+                          <span className="text-xs text-[#FAF6EE]/60 font-sans">({item.relationship})</span>
+                        </h4>
+                      </div>
+                      <a
+                        href={item.share_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="px-3 py-1.5 rounded-lg bg-[#D4AF37] text-[#050507] text-xs font-bold hover:bg-[#E5C158] transition shrink-0"
+                      >
+                        Open Vault
+                      </a>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#D4AF37]/15">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSettledData(item);
+                          setVaultDrawerOpen(false);
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg border border-[#D4AF37]/35 bg-[#11131B] text-[#FDE68A] text-[11px] font-medium hover:border-[#D4AF37] cursor-pointer"
+                      >
+                        View Invite &amp; Share
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadKeepsake({ ...item, verified: true }, 'certificate')}
+                        className="px-2.5 py-1.5 rounded-lg border border-[#D4AF37]/30 bg-[#0C0D12] text-[#FAF6EE]/85 text-[11px] hover:border-[#D4AF37] cursor-pointer"
+                      >
+                        24K QR PNG
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadKeepsake({ ...item, verified: true }, 'story')}
+                        className="px-2.5 py-1.5 rounded-lg border border-[#D4AF37]/30 bg-[#0C0D12] text-[#FAF6EE]/85 text-[11px] hover:border-[#D4AF37] cursor-pointer"
+                      >
+                        9:16 Story PNG
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Interactive Unpaid Unboxing Preview Modal */}
       {previewUnboxingOpen && (
@@ -2196,7 +2599,7 @@ export default function App() {
                       setPreviewSealBroken(true);
                       setBurstTrigger((n) => n + 1);
                       playSealFlourish();
-                      startSymphony(tierInfo.tier);
+                      startSymphony(tierInfo.tier, symphonyId);
                     }}
                     className="mx-auto my-3 w-28 h-28 rounded-full bg-gradient-to-br from-[#FDE68A] via-[#D4AF37] to-[#926F14] p-1 shadow-[0_0_40px_rgba(212,175,55,0.45)] active:scale-95 hover:scale-105 transition-transform cursor-pointer touch-manipulation"
                   >
@@ -2240,11 +2643,11 @@ export default function App() {
                     onClick={() => {
                       stopSymphony();
                       setPreviewUnboxingOpen(false);
-                      handleRazorpayCheckout();
+                      handleCashfreeCheckout(false);
                     }}
                     className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-[#FDE68A] via-[#D4AF37] to-[#B8860B] text-[#050507] font-bold text-xs uppercase tracking-wider cursor-pointer touch-manipulation"
                   >
-                    Settle {formatUsd(clampUsd(amountUsd))} to Mint Real Invite &amp; PNG
+                    Settle {formatUsd(clampUsd(amountUsd))} via Cashfree
                   </button>
                 </div>
               )}
@@ -2279,7 +2682,6 @@ export default function App() {
                 : 'Your bespoke Christmas invitation and private vault link are ready:'}
             </p>
 
-            {/* Rich Formatted Invitation Preview Box */}
             <div className="text-left p-4 rounded-2xl bg-[#06070A] border border-[#D4AF37]/35 mb-4">
               <p className="text-[10px] tracking-[0.2em] text-[#D4AF37] uppercase mb-2 font-semibold">
                 Bespoke Invitation Card (Ready to Send)
@@ -2348,13 +2750,24 @@ export default function App() {
               </button>
             )}
 
-            <button
-              onClick={() => handleDownloadKeepsake({ ...settledData, verified: true })}
-              className="w-full py-2.5 px-4 rounded-xl border border-[#D4AF37]/35 bg-[#07080B] text-[#FAF6EE] text-xs font-medium flex items-center justify-center gap-2 hover:border-[#D4AF37] transition cursor-pointer touch-manipulation"
-            >
-              <Download className="w-4 h-4 text-[#D4AF37]" />
-              Download 24K Collector&apos;s Keepsake (.PNG)
-            </button>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => handleDownloadKeepsake({ ...settledData, verified: true }, 'certificate')}
+                className="py-2.5 px-4 rounded-xl border border-[#D4AF37]/45 bg-[#07080B] text-[#FAF6EE] text-xs font-medium flex items-center justify-center gap-2 hover:border-[#D4AF37] transition cursor-pointer touch-manipulation"
+              >
+                <Download className="w-4 h-4 text-[#D4AF37]" />
+                24K QR Keepsake (.PNG)
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDownloadKeepsake({ ...settledData, verified: true }, 'story')}
+                className="py-2.5 px-4 rounded-xl border border-[#D4AF37]/45 bg-[#07080B] text-[#FDE68A] text-xs font-medium flex items-center justify-center gap-2 hover:border-[#D4AF37] transition cursor-pointer touch-manipulation"
+              >
+                <Smartphone className="w-4 h-4 text-[#D4AF37]" />
+                9:16 Story Card (.PNG)
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -2434,7 +2847,7 @@ export default function App() {
                     Étoile Privée is a bespoke digital tribute and interactive monument studio operated by Vikash Kumar (Akorhi Gola, Rohtas, Bihar, India).
                   </p>
                   <p>
-                    By commissioning a tribute starting at $1,000 USD (settled via Razorpay), you confirm that your message contains lawful, respectful personal dedication content. Upon cryptographic payment capture, a unique private link and downloadable 24K digital keepsake are minted immediately.
+                    By commissioning a tribute starting at $1,000 USD, you confirm that your message contains lawful, respectful personal dedication content. Upon cryptographic payment capture, a unique private link and downloadable 24K digital keepsake are minted immediately.
                   </p>
                 </>
               )}
@@ -2444,7 +2857,7 @@ export default function App() {
                     We collect only the recipient name, sender name, custom tribute text, and payment verification IDs required to generate and authenticate your private link.
                   </p>
                   <p>
-                    All payments are processed securely by Razorpay. We never store credit/debit card numbers or banking credentials on our servers. For data inquiries, contact vikashkumar47023@gmail.com.
+                    All payments are processed securely by authorized payment gateways. We never store credit/debit card numbers or banking credentials on our servers. For data inquiries, contact vikashkumar47023@gmail.com.
                   </p>
                 </>
               )}
@@ -2454,7 +2867,7 @@ export default function App() {
                     Because every Étoile Privée tribute is custom-personalized, cryptographically minted, and delivered digitally immediately upon payment confirmation, orders cannot be cancelled or refunded once verified.
                   </p>
                   <p>
-                    If an amount is debited due to a network interruption without generating a verified tribute token, contact vikashkumar47023@gmail.com with your Razorpay Payment ID for priority resolution within 5–7 business days.
+                    If an amount is debited due to a network interruption without generating a verified tribute token, contact vikashkumar47023@gmail.com with your Payment ID for priority resolution within 5–7 business days.
                   </p>
                 </>
               )}
@@ -2464,7 +2877,7 @@ export default function App() {
                     <strong>100% Instant Digital Fulfillment:</strong> Étoile Privée delivers exclusively digital interactive monuments, private encrypted URLs, and downloadable 24K PNG keepsakes. No physical goods are shipped.
                   </p>
                   <p>
-                    <strong>Delivery Timeline:</strong> Immediately upon cryptographic Razorpay payment capture (within 2 seconds), your private recipient link and 24K PNG certificate unlock on screen.
+                    <strong>Delivery Timeline:</strong> Immediately upon cryptographic payment capture (within 2 seconds), your private recipient link and 24K PNG certificate unlock on screen.
                   </p>
                   <p>
                     <strong>Merchant &amp; Support Contact:</strong> Operated by Vikash Kumar, Akorhi Gola, Rohtas, Bihar, India. For any billing or technical assistance, write to <strong>vikashkumar47023@gmail.com</strong> (response within 24 hours).
