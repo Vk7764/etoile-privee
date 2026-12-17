@@ -69,7 +69,7 @@ async def global_exception_handler(request: Request, exc: Exception):
     allow_origin = origin if origin in ALLOWED_ORIGINS else "https://etoile-privee.vercel.app"
     return JSONResponse(
         status_code=500,
-        content={"detail": f"Vault server error: {str(exc)}"},
+        content={"detail": "Vault server error. Check Render logs."},
         headers={
             "Access-Control-Allow-Origin": allow_origin,
             "Access-Control-Allow-Credentials": "true",
@@ -82,7 +82,7 @@ def db_session():
     if USE_POSTGRES:
         if psycopg2 is None:
             raise RuntimeError("psycopg2-binary is not installed.")
-        conn = psycopg2.connect(DATABASE_URL)
+        conn = psycopg2.connect(DATABASE_URL, connect_timeout=15, keepalives=1, keepalives_idle=30)
         try:
             yield conn
             conn.commit()
@@ -223,7 +223,17 @@ def init_db():
                 conn.execute(f"ALTER TABLE tributes ADD COLUMN {col_name} {col_def}")
 
 
-init_db()
+import time as _time
+
+for _attempt in range(4):
+    try:
+        init_db()
+        break
+    except Exception as _exc:
+        print(f"[init_db] attempt {_attempt + 1} failed: {_exc}", flush=True)
+        if _attempt == 3:
+            raise
+        _time.sleep(3)
 
 
 class CreateOrderRequest(BaseModel):
@@ -295,7 +305,23 @@ def health_check():
         "status": "online",
         "service": "Étoile Privée Secure Vault",
         "gateway": PAYMENT_GATEWAY,
+        "storage": "postgres" if USE_POSTGRES else "sqlite-ephemeral",
     }
+
+
+@app.get("/api/health/db")
+def db_health_check():
+    try:
+        with db_session() as conn:
+            row = db_fetchone(conn, "SELECT COUNT(*) AS n FROM tributes")
+            count = row["n"] if USE_POSTGRES else row[0]
+        return {
+            "ok": True,
+            "storage": "postgres" if USE_POSTGRES else "sqlite-ephemeral",
+            "tribute_rows": count,
+        }
+    except Exception as exc:
+        return JSONResponse(status_code=503, content={"ok": False, "error": str(exc)[:300]})
 
 
 @app.get("/api/config")
@@ -424,6 +450,14 @@ def verify_tribute_payment(payload: VerifyPaymentRequest):
         cf_order_id = payload.cashfree_order_id or row["razorpay_order_id"]
         if row["razorpay_order_id"] != cf_order_id:
             raise HTTPException(status_code=400, detail="Cashfree Order ID mismatch.")
+
+        if row["status"] == "VERIFIED":
+            return {
+                "verified": True,
+                "token": payload.token,
+                "serial_id": row["serial_id"],
+                "is_live_test": (row["amount_subunits"] == 100 and row["currency"] == "INR"),
+            }
 
         cf_order = cashfree_api_request("GET", f"/orders/{cf_order_id}")
         if cf_order.get("order_status") != "PAID":
@@ -555,6 +589,13 @@ async def cashfree_webhook(request: Request):
     cf_payment_id = str(payment_data.get("cf_payment_id") or order_id or "")
 
     if order_id and payment_status == "SUCCESS":
+        try:
+            live = cashfree_api_request("GET", f"/orders/{order_id}")
+        except HTTPException:
+            # Non-2xx makes Cashfree retry the webhook later
+            return JSONResponse(status_code=503, content={"received": False})
+        if live.get("order_status") != "PAID":
+            return {"received": True, "ignored": "order not PAID on Cashfree"}
         with db_session() as conn:
             db_execute(
                 conn,

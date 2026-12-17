@@ -41,6 +41,9 @@ import {
 } from 'lucide-react';
 
 const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/$/, '');
+if (import.meta.env.PROD && API_URL.includes('localhost')) {
+  console.error('VITE_API_URL is not set on Vercel. Payments and vault lookups will fail.');
+}
 const MIN_USD = 1000;
 const MAX_USD = 5500;
 const VAULT_STORAGE_KEY = 'etoile_privee_minted_vault_v1';
@@ -1014,14 +1017,34 @@ export default function App() {
     const verifyAndFetch = async () => {
       try {
         if (callbackOrderId) {
-          await fetch(`${API_URL}/api/tributes/verify-payment`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              token: tributeToken,
-              cashfree_order_id: callbackOrderId,
-            }),
-          }).catch(() => {});
+          let ok = false;
+          let lastErr = '';
+          for (let attempt = 0; attempt < 6 && !ok && !cancelled; attempt++) {
+            try {
+              const vr = await fetch(`${API_URL}/api/tributes/verify-payment`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  token: tributeToken,
+                  cashfree_order_id: callbackOrderId,
+                }),
+              });
+              const vd = await vr.json().catch(() => ({}));
+              if (vr.ok && vd.verified) {
+                ok = true;
+              } else {
+                lastErr = vd.detail || 'Payment is not confirmed yet.';
+              }
+            } catch {
+              lastErr = 'Could not reach the vault server.';
+            }
+            if (!ok && !cancelled) {
+              await new Promise((resolve) => setTimeout(resolve, 2500));
+            }
+          }
+          if (!ok && !cancelled) {
+            throw new Error(`${lastErr} Refresh this page in a moment.`);
+          }
         }
 
         const res = await fetch(`${API_URL}/api/tributes/${encodeURIComponent(tributeToken)}`);
