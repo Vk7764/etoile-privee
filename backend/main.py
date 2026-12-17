@@ -5,6 +5,11 @@ import hmac
 import hashlib
 import sqlite3
 import contextlib
+try:
+    import psycopg2
+    import psycopg2.extras
+except ImportError:
+    psycopg2 = None
 import urllib.request
 import urllib.error
 from datetime import datetime, timezone
@@ -29,6 +34,11 @@ CASHFREE_ENV = os.getenv("CASHFREE_ENV", "PROD").strip().upper()  # SANDBOX or P
 PAYMENT_CURRENCY = os.getenv("CASHFREE_CURRENCY", os.getenv("RAZORPAY_CURRENCY", "INR")).strip().upper()
 USD_TO_INR_RATE = float(os.getenv("USD_TO_INR_RATE", "85"))
 FRONTEND_URL = os.getenv("FRONTEND_URL", "https://etoile-privee.vercel.app").strip()
+
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
+if DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
+USE_POSTGRES = bool(DATABASE_URL)
 
 if os.name != "nt" and os.path.isdir("/tmp"):
     DB_PATH = "/tmp/etoile_vault.db"
@@ -69,17 +79,48 @@ async def global_exception_handler(request: Request, exc: Exception):
 
 @contextlib.contextmanager
 def db_session():
-    conn = sqlite3.connect(DB_PATH, timeout=30.0, check_same_thread=False)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA busy_timeout = 30000")
-    try:
-        yield conn
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
-    finally:
-        conn.close()
+    if USE_POSTGRES:
+        if psycopg2 is None:
+            raise RuntimeError("psycopg2-binary is not installed.")
+        conn = psycopg2.connect(DATABASE_URL)
+        try:
+            yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+    else:
+        conn = sqlite3.connect(DB_PATH, timeout=30.0, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA busy_timeout = 30000")
+        try:
+            yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+
+def db_execute(conn, sql: str, params=()):
+    if USE_POSTGRES:
+        pg_sql = sql.replace("?", "%s")
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute(pg_sql, params)
+            return None
+    return conn.execute(sql, params)
+
+
+def db_fetchone(conn, sql: str, params=()):
+    if USE_POSTGRES:
+        pg_sql = sql.replace("?", "%s")
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute(pg_sql, params)
+            return cur.fetchone()
+    return conn.execute(sql, params).fetchone()
 
 
 CREATE_TRIBUTES_SQL = """
@@ -110,6 +151,11 @@ CREATE TABLE IF NOT EXISTS tributes (
 
 
 def init_db():
+    if USE_POSTGRES:
+        with db_session() as conn:
+            db_execute(conn, CREATE_TRIBUTES_SQL)
+        return
+
     with db_session() as conn:
         conn.execute("PRAGMA journal_mode = WAL")
         conn.execute(CREATE_TRIBUTES_SQL)
@@ -331,7 +377,8 @@ def create_tribute_order(payload: CreateOrderRequest):
 
     try:
         with db_session() as conn:
-            conn.execute(
+            db_execute(
+                conn,
                 """
                 INSERT INTO tributes (
                     token, serial_id, recipient_name, sender_name, relationship,
@@ -370,7 +417,7 @@ def create_tribute_order(payload: CreateOrderRequest):
 @app.post("/api/tributes/verify-payment")
 def verify_tribute_payment(payload: VerifyPaymentRequest):
     with db_session() as conn:
-        row = conn.execute("SELECT * FROM tributes WHERE token = ?", (payload.token,)).fetchone()
+        row = db_fetchone(conn, "SELECT * FROM tributes WHERE token = ?", (payload.token,))
         if not row:
             raise HTTPException(status_code=404, detail="Tribute record not found.")
 
@@ -388,7 +435,8 @@ def verify_tribute_payment(payload: VerifyPaymentRequest):
         is_live_test = (row["amount_subunits"] == 100 and row["currency"] == "INR")
 
         now_iso = datetime.now(timezone.utc).isoformat()
-        conn.execute(
+        db_execute(
+            conn,
             """
             UPDATE tributes
             SET status = 'VERIFIED', razorpay_payment_id = ?, verified_at = ?
@@ -426,7 +474,8 @@ def simulate_localhost_order(payload: CreateOrderRequest, request: Request):
     now_iso = datetime.now(timezone.utc).isoformat()
 
     with db_session() as conn:
-        conn.execute(
+        db_execute(
+            conn,
             """
             INSERT INTO tributes (
                 token, serial_id, recipient_name, sender_name, relationship,
@@ -469,7 +518,7 @@ def simulate_localhost_order(payload: CreateOrderRequest, request: Request):
 @app.get("/api/tributes/{token}")
 def get_verified_tribute(token: str):
     with db_session() as conn:
-        row = conn.execute("SELECT * FROM tributes WHERE token = ?", (token,)).fetchone()
+        row = db_fetchone(conn, "SELECT * FROM tributes WHERE token = ?", (token,))
 
     if not row:
         raise HTTPException(status_code=404, detail="Tribute link does not exist.")
@@ -507,7 +556,8 @@ async def cashfree_webhook(request: Request):
 
     if order_id and payment_status == "SUCCESS":
         with db_session() as conn:
-            conn.execute(
+            db_execute(
+                conn,
                 """
                 UPDATE tributes
                 SET status = 'VERIFIED', razorpay_payment_id = ?, verified_at = ?
