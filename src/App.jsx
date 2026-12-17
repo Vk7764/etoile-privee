@@ -1031,6 +1031,15 @@ export default function App() {
         }
         if (!cancelled) {
           setVerifiedTribute(data);
+          if (callbackOrderId) {
+            const cleanShareUrl = `${window.location.origin}${window.location.pathname}?tribute=${encodeURIComponent(data.token)}`;
+            saveToLocalVault({
+              ...data,
+              verified: true,
+              share_url: cleanShareUrl,
+              minted_at: new Date().toISOString(),
+            });
+          }
           setVerifying(false);
         }
       } catch (err) {
@@ -1046,7 +1055,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [tributeToken, callbackOrderId]);
+  }, [tributeToken, callbackOrderId, saveToLocalVault]);
 
   useEffect(() => {
     return () => {
