@@ -1521,7 +1521,7 @@ export default function App() {
       ctx.fillStyle = '#FDE68A';
       ctx.font = '700 20px system-ui, sans-serif';
       const badgeLabel = dataObj.is_live_test
-        ? 'VERIFIED ₹1.00 LIVE GATEWAY TEST'
+        ? 'VERIFIED ₹1.00 COMMUNITY BLESSING EDITION'
         : `VERIFIED ${formatUsd(dataObj.amount_usd)} CHRISTMAS TRIBUTE`;
       ctx.fillText(badgeLabel, W / 2, footerBaseY + 33);
     }
@@ -1771,7 +1771,7 @@ export default function App() {
             <div className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-[#D4AF37]/55 bg-[#050507]/55 text-[#FDE68A] text-xs font-semibold tracking-wider uppercase mb-5">
               <Crown className="w-4 h-4 text-[#D4AF37]" />
               {verifiedTribute.is_live_test
-                ? 'Verified ₹1.00 Live Gateway Test Monument'
+                ? 'Verified ₹1.00 Community Blessing Edition'
                 : `Verified ${formatUsd(verifiedTribute.amount_usd)} Christmas Tribute`}
             </div>
           )}
@@ -2292,8 +2292,8 @@ export default function App() {
               >
                 <Zap className="w-3.5 h-3.5 text-sky-300" />
                 {processingLiveTest
-                  ? 'Opening ₹1.00 Live Cashfree Checkout...'
-                  : 'Test ₹1 Live Cashfree Payment (Verify Real UPI Flow)'}
+                  ? 'Opening ₹1 Blessing Edition Checkout...'
+                  : 'Commission ₹1 Community Blessing Edition'}
               </button>
 
               {isLocalhost && (
