@@ -309,20 +309,6 @@ def health_check():
     }
 
 
-@app.get("/api/health/db")
-def db_health_check():
-    try:
-        with db_session() as conn:
-            row = db_fetchone(conn, "SELECT COUNT(*) AS n FROM tributes")
-            count = row["n"] if USE_POSTGRES else row[0]
-        return {
-            "ok": True,
-            "storage": "postgres" if USE_POSTGRES else "sqlite-ephemeral",
-            "tribute_rows": count,
-        }
-    except Exception as exc:
-        return JSONResponse(status_code=503, content={"ok": False, "error": str(exc)[:300]})
-
 
 @app.get("/api/config")
 def get_gateway_config():
