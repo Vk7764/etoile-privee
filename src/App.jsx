@@ -81,11 +81,27 @@ const COMPOSE_PLACEHOLDER = {
 };
 
 const COMPOSE_LABEL = {
-  en: 'Your situation (optional, but it makes the letter far more personal)',
-  hi: 'आपकी स्थिति (वैकल्पिक, पर इससे पत्र और गहरा बनेगा)',
-  'hi-Latn': 'Aapki situation (optional, par isse letter aur gehra banega)',
-  es: 'Tu situación (opcional, pero hace la carta mucho más personal)',
-  fr: 'Votre situation (facultatif, mais la lettre sera bien plus personnelle)',
+  en: 'Describe your situation, feelings, or a memory. Sharing this makes your letter far more personal and meaningful.',
+  hi: 'अपनी स्थिति, भावनाएँ या कोई याद लिखें। इससे आपका पत्र और भी बेहतर और निजी बनेगा।',
+  'hi-Latn': 'Aapki situation, feelings ya koi yaad likhein. Isse likhne se letter aur bhi behtar aur personal banega.',
+  es: 'Describe tu situación, tus sentimientos o un recuerdo. Compartirlo hace que tu carta sea mucho más personal y significativa.',
+  fr: 'Décrivez votre situation, vos sentiments ou un souvenir. Cela rendra votre lettre bien plus personnelle et sincère.',
+};
+
+const COMPOSE_BUTTON = {
+  en: 'Generate Personal Letters',
+  hi: 'मेरे लिए 3 पत्र बनाएँ',
+  'hi-Latn': 'Mere liye 3 letters generate karein',
+  es: 'Generar 3 cartas personales',
+  fr: 'Générer 3 lettres personnelles',
+};
+
+const COMPOSE_BUTTON_BUSY = {
+  en: 'Writing your letters...',
+  hi: 'आपके पत्र लिखे जा रहे हैं...',
+  'hi-Latn': 'Aapke letters likhe ja rahe hain...',
+  es: 'Escribiendo tus cartas...',
+  fr: 'Rédaction de vos lettres...',
 };
 
 const COMPOSE_NOTICE = {
@@ -2785,26 +2801,35 @@ export default function App() {
                 </label>
                 <textarea
                   rows={3}
-                  maxLength={500}
+                  maxLength={1500}
                   value={situation}
                   onChange={(e) => setSituation(e.target.value)}
                   placeholder={COMPOSE_PLACEHOLDER[lang] || COMPOSE_PLACEHOLDER.en}
                   className="w-full px-3 py-2 rounded-xl bg-[#07080B] border border-[#D4AF37]/25 text-base sm:text-sm text-[#FAF6EE] focus:outline-none focus:border-[#D4AF37] leading-relaxed"
                 />
-                <p className="text-[10px] text-right text-[#FAF6EE]/45">{situation.length}/500</p>
-              </div>
-
-              <div className="flex items-center justify-between mb-1.5">
-                <label className="text-[11px] text-[#FAF6EE]/65">{T.letter_label}</label>
+                <p className="text-[10px] text-right text-[#FAF6EE]/45">{situation.length}/1500</p>
                 <button
                   type="button"
                   onClick={handleComposePoetic}
                   disabled={composeBusy}
-                  className="inline-flex items-center gap-1 text-[11px] text-[#D4AF37] hover:text-[#FDE68A] cursor-pointer font-medium touch-manipulation disabled:opacity-60"
+                  className="mt-3 w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-gradient-to-r from-[#FDE68A] via-[#D4AF37] to-[#B8860B] text-[#050507] font-bold text-sm tracking-wide shadow-[0_0_24px_rgba(212,175,55,0.3)] hover:brightness-105 transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed touch-manipulation"
                 >
-                  <Wand2 className="w-3 h-3" />
-                  {T.compose_btn}
+                  {composeBusy ? (
+                    <>
+                      <span className="w-4 h-4 rounded-full border-2 border-[#050507]/40 border-t-[#050507] animate-spin" />
+                      {COMPOSE_BUTTON_BUSY[lang] || COMPOSE_BUTTON_BUSY.en}
+                    </>
+                  ) : (
+                    <>
+                      <Wand2 className="w-4 h-4" />
+                      {COMPOSE_BUTTON[lang] || COMPOSE_BUTTON.en}
+                    </>
+                  )}
                 </button>
+              </div>
+
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-[11px] text-[#FAF6EE]/65">{T.letter_label}</label>
               </div>
               {(composeBusy || composeOptions.length > 0 || composeMsg) && (
                 <div className="mb-3 p-3 rounded-xl border border-[#D4AF37]/30 bg-[#07080B] space-y-2">

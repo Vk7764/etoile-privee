@@ -923,7 +923,7 @@ class ComposeV2Request(BaseModel):
     sender_name: str = Field(default="", max_length=120)
     nickname: str = Field(default="", max_length=120)
     memory_note: str = Field(default="", max_length=300)
-    situation: str = Field(default="", max_length=500)
+    situation: str = Field(default="", max_length=1500)
     locale: str = Field(default="en", max_length=12)
     count: int = Field(default=3, ge=1, le=3)
 
@@ -936,7 +936,7 @@ def _clean_text(text: str, limit: int) -> str:
 
 
 def _v2_user_prompt(p: "ComposeV2Request", locale: str) -> str:
-    situation = _clean_text(p.situation, 500) or (
+    situation = _clean_text(p.situation, 1500) or (
         "Not provided. Write from the relationship, the occasion and the names alone."
     )
     memory = _clean_text(p.memory_note, 300) or "none"
@@ -960,7 +960,12 @@ def _http_json(url: str, body: dict, headers: dict, timeout: int = 18) -> dict:
         url,
         data=json.dumps(body).encode("utf-8"),
         method="POST",
-        headers={**headers, "Content-Type": "application/json"},
+        headers={
+            **headers,
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": "EtoilePriveeAPI/1.0 (+https://www.etoileprivee.in)",
+        },
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8"))
@@ -991,7 +996,7 @@ def _call_gemini(system: str, user: str) -> str:
     key = os.getenv("GEMINI_API_KEY", "").strip()
     if not key:
         raise RuntimeError("GEMINI_API_KEY missing")
-    model = os.getenv("GEMINI_MODEL", "gemini-2.0-flash").strip()
+    model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
     data = _http_json(
         f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
         {
@@ -1038,6 +1043,7 @@ COMPOSE_PROVIDER_CHAIN = [
 
 
 def _validate_letters(raw: str, locale: str, want: int = 3) -> list:
+    reasons = []
     s = (raw or "").strip()
     s = re.sub(r"^```[a-zA-Z]*\s*|\s*```$", "", s).strip()
     try:
@@ -1053,24 +1059,33 @@ def _validate_letters(raw: str, locale: str, want: int = 3) -> list:
         raise ValueError("letters is not a list")
 
     out = []
-    for item in obj:
+    for idx, item in enumerate(obj):
         if not isinstance(item, str):
+            reasons.append(f"#{idx}:type={type(item).__name__}")
             continue
         t = _EMOJI_RE.sub("", item)
         t = re.sub(r"\s+", " ", t).strip().strip('"“”«»')
-        if not (200 <= len(t) <= 1400):
+        n = len(t)
+        if not (160 <= n <= 1500):
+            reasons.append(f"#{idx}:len={n}")
             continue
         sentences = [x for x in _SENT_SPLIT.split(t) if len(x.strip()) > 3]
         if not (4 <= len(sentences) <= 8):
+            reasons.append(f"#{idx}:sent={len(sentences)}")
             continue
-        if _BANNED_RE.search(t):
+        banned = _BANNED_RE.search(t)
+        if banned:
+            reasons.append(f"#{idx}:banned={banned.group(0)[:30]!r}")
             continue
         has_deva = bool(re.search(r"[\u0900-\u097F]", t))
         if (locale == "hi") != has_deva:
+            reasons.append(f"#{idx}:script={'deva' if has_deva else 'latin'}")
             continue
         out.append(t)
+    if reasons:
+        print(f"[compose] rejected letters: {reasons}", flush=True)
     if len(out) < want:
-        raise ValueError(f"only {len(out)} valid letters")
+        raise ValueError(f"only {len(out)} valid of {len(obj)} returned letters")
     return out[:want]
 
 
@@ -1085,9 +1100,23 @@ def _compose_v2_ai(p: "ComposeV2Request"):
             break
         try:
             raw = fn(COMPOSE_V2_SYSTEM, user)
-            return _validate_letters(raw, locale), name
+            letters = _validate_letters(raw, locale)
+            print(f"[compose] provider={name} ok letters={len(letters)}", flush=True)
+            return letters, name
+        except urllib.error.HTTPError as exc:
+            try:
+                body_snip = exc.read().decode("utf-8", errors="ignore")[:200].replace("\n", " ")
+            except Exception:
+                body_snip = ""
+            errors.append(f"{name}:HTTPError:{exc.code}:{body_snip}")
+        except urllib.error.URLError as exc:
+            errors.append(f"{name}:URLError:{getattr(exc, 'reason', exc)}")
+        except ValueError as exc:
+            errors.append(f"{name}:ValueError:{str(exc)[:120]}")
+        except RuntimeError as exc:
+            errors.append(f"{name}:Missing:{str(exc)[:80]}")
         except Exception as exc:
-            errors.append(f"{name}:{type(exc).__name__}")
+            errors.append(f"{name}:{type(exc).__name__}:{str(exc)[:120]}")
     print(f"[compose] AI unavailable, using fallback. errors={errors}", flush=True)
     return None, None
 
