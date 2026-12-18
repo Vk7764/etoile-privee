@@ -47,6 +47,27 @@ if (import.meta.env.PROD && API_URL.includes('localhost')) {
 const MIN_USD = 1000;
 const MAX_USD = 5500;
 const VAULT_STORAGE_KEY = 'etoile_privee_minted_vault_v1';
+const OWNER_KEY_STORAGE = 'etoile_privee_owner_key_v1';
+
+function getOwnerKey() {
+  try {
+    // Recovery link (?vault=KEY) se naye phone par vault khulta hai
+    const fromUrl = new URLSearchParams(window.location.search).get('vault');
+    if (fromUrl && fromUrl.length >= 16 && fromUrl.length <= 120) {
+      localStorage.setItem(OWNER_KEY_STORAGE, fromUrl);
+    }
+    let k = localStorage.getItem(OWNER_KEY_STORAGE);
+    if (!k || k.length < 16) {
+      const bytes = new Uint8Array(24);
+      crypto.getRandomValues(bytes);
+      k = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+      localStorage.setItem(OWNER_KEY_STORAGE, k);
+    }
+    return k;
+  } catch {
+    return '';
+  }
+}
 
 const ARCHETYPES = [
   { id: 'Lover / Soulmate', label: 'Lover / Soulmate', subtitle: 'Eternal romantic devotion' },
@@ -954,6 +975,7 @@ export default function App() {
   const [settledData, setSettledData] = useState(null);
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [copiedVault, setCopiedVault] = useState(false);
   const [burstTrigger, setBurstTrigger] = useState(0);
   const [wishTrigger, setWishTrigger] = useState(0);
   const [wishGranted, setWishGranted] = useState(false);
@@ -992,6 +1014,47 @@ export default function App() {
       }
       return next;
     });
+  }, []);
+
+  useEffect(() => {
+    const key = getOwnerKey();
+    if (!key) return;
+    const origin = `${window.location.origin}${window.location.pathname}`;
+
+    let localTokens = [];
+    try {
+      const saved = JSON.parse(localStorage.getItem(VAULT_STORAGE_KEY) || '[]') || [];
+      localTokens = saved.map((i) => i.token).filter(Boolean);
+    } catch {
+      localTokens = [];
+    }
+
+    const claim = localTokens.length
+      ? fetch(`${API_URL}/api/vault/claim`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ key, tokens: localTokens }),
+        }).catch(() => {})
+      : Promise.resolve();
+
+    claim
+      .then(() => fetch(`${API_URL}/api/vault?key=${encodeURIComponent(key)}`))
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!data || !Array.isArray(data.items)) return;
+        const items = data.items.map((it) => ({
+          ...it,
+          verified: true,
+          share_url: `${origin}?tribute=${encodeURIComponent(it.token)}`,
+        }));
+        setMintedVault(items);
+        try {
+          localStorage.setItem(VAULT_STORAGE_KEY, JSON.stringify(items));
+        } catch {
+          // ignore quota errors
+        }
+      })
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -1348,6 +1411,7 @@ export default function App() {
           amount_usd: enforcedUsd,
           show_amount: showAmount,
           is_live_test: isLiveTest,
+          owner_key: getOwnerKey(),
         }),
       });
 
@@ -1640,7 +1704,7 @@ export default function App() {
               className="inline-flex items-center justify-center gap-2 w-full py-3 px-5 rounded-xl bg-[#D4AF37] text-[#050507] font-semibold text-sm hover:bg-[#E5C158] transition"
             >
               <Crown className="w-4 h-4" />
-              Commission a Verified Tribute ($1,000+)
+              Back to Étoile Privée
             </a>
           </div>
         </div>
@@ -2484,9 +2548,21 @@ export default function App() {
               <Archive className="w-5 h-5 text-[#D4AF37]" />
               <h3 className="text-xl font-serif text-[#FAF6EE]">My Minted Monuments Vault</h3>
             </div>
-            <p className="text-xs text-[#FAF6EE]/65 mb-4">
-              Your settled Christmas monuments are saved locally on this device so you never lose a link or keepsake.
+            <p className="text-xs text-[#FAF6EE]/65 mb-3">
+              Your monuments are tied to a private vault key on this device. Save the recovery link (send it to yourself on WhatsApp) to open your vault on any phone. Do not share it publicly.
             </p>
+            <button
+              type="button"
+              onClick={() =>
+                handleCopyText(
+                  `${window.location.origin}${window.location.pathname}?vault=${getOwnerKey()}`,
+                  setCopiedVault
+                )
+              }
+              className="w-full mb-4 py-2.5 px-4 rounded-xl border border-[#D4AF37]/45 bg-[#12141C] text-[#FDE68A] text-xs font-semibold hover:border-[#D4AF37] transition cursor-pointer touch-manipulation"
+            >
+              {copiedVault ? 'Recovery link copied' : 'Copy my vault recovery link'}
+            </button>
 
             {mintedVault.length === 0 ? (
               <div className="py-10 text-center rounded-2xl border border-[#D4AF37]/20 bg-[#07080B]">

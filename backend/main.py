@@ -39,6 +39,8 @@ DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 if DATABASE_URL.startswith("postgres://"):
     DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
 USE_POSTGRES = bool(DATABASE_URL)
+if os.getenv("RENDER") and not USE_POSTGRES:
+    raise RuntimeError("DATABASE_URL is missing on Render. Refusing to use ephemeral SQLite.")
 
 if os.name != "nt" and os.path.isdir("/tmp"):
     DB_PATH = "/tmp/etoile_vault.db"
@@ -154,6 +156,8 @@ def init_db():
     if USE_POSTGRES:
         with db_session() as conn:
             db_execute(conn, CREATE_TRIBUTES_SQL)
+            db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS owner_hash TEXT")
+            db_execute(conn, "CREATE INDEX IF NOT EXISTS idx_tributes_owner_hash ON tributes(owner_hash)")
         return
 
     with db_session() as conn:
@@ -217,6 +221,7 @@ def init_db():
             ("razorpay_order_id", "TEXT NOT NULL DEFAULT ''"),
             ("razorpay_payment_id", "TEXT"),
             ("verified_at", "TEXT"),
+            ("owner_hash", "TEXT"),
         ]
         for col_name, col_def in migrations:
             if col_name not in existing_cols:
@@ -249,6 +254,7 @@ class CreateOrderRequest(BaseModel):
     amount_usd: int = Field(..., ge=1000, le=5500)
     show_amount: bool = True
     is_live_test: bool = False
+    owner_key: Optional[str] = Field(default="", max_length=120)
 
 
 class VerifyPaymentRequest(BaseModel):
@@ -434,6 +440,13 @@ def create_tribute_order(payload: CreateOrderRequest):
                     datetime.now(timezone.utc).isoformat(),
                 ),
             )
+        if payload.owner_key and len(payload.owner_key) >= 16:
+            with db_session() as conn:
+                db_execute(
+                    conn,
+                    "UPDATE tributes SET owner_hash = ? WHERE token = ?",
+                    (hashlib.sha256(payload.owner_key.encode()).hexdigest(), token),
+                )
     except Exception as db_exc:
         raise HTTPException(status_code=500, detail=f"Vault storage error: {str(db_exc)}")
 
@@ -577,6 +590,60 @@ def get_verified_tribute(token: str):
         "show_amount": bool(row["show_amount"]),
         "is_live_test": (row["amount_subunits"] == 100 and row["currency"] == "INR"),
     }
+
+
+class ClaimRequest(BaseModel):
+    key: str = Field(..., min_length=16, max_length=120)
+    tokens: list[str] = Field(default_factory=list, max_length=50)
+
+
+def _owner_hash(key: str) -> str:
+    return hashlib.sha256(key.encode()).hexdigest()
+
+
+@app.post("/api/vault/claim")
+def claim_tributes(payload: ClaimRequest):
+    # Sirf wahi cards claim honge jinka owner abhi tak set nahi hai aur jo VERIFIED hain
+    owner = _owner_hash(payload.key)
+    with db_session() as conn:
+        for tok in payload.tokens:
+            db_execute(
+                conn,
+                "UPDATE tributes SET owner_hash = ? WHERE token = ? AND owner_hash IS NULL AND status = 'VERIFIED'",
+                (owner, tok),
+            )
+    return {"ok": True}
+
+
+@app.get("/api/vault")
+def list_owner_tributes(key: str):
+    if len(key) < 16 or len(key) > 120:
+        raise HTTPException(status_code=400, detail="Invalid vault key.")
+    owner = _owner_hash(key)
+    sql = (
+        "SELECT token, serial_id, recipient_name, sender_name, relationship, nickname, "
+        "dedication_date, star_alignment, symphony_id, memory_note, message, "
+        "amount_usd, amount_subunits, currency, show_amount, verified_at "
+        "FROM tributes WHERE owner_hash = ? AND status = 'VERIFIED' "
+        "ORDER BY verified_at DESC LIMIT 50"
+    )
+    with db_session() as conn:
+        if USE_POSTGRES:
+            with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+                cur.execute(sql.replace("?", "%s"), (owner,))
+                rows = cur.fetchall()
+        else:
+            rows = conn.execute(sql, (owner,)).fetchall()
+
+    items = []
+    for r in rows:
+        d = dict(r)
+        d["show_amount"] = bool(d["show_amount"])
+        d["is_live_test"] = d["amount_subunits"] == 100 and d["currency"] == "INR"
+        d.pop("amount_subunits", None)
+        d.pop("currency", None)
+        items.append(d)
+    return {"items": items}
 
 
 @app.post("/api/webhooks/cashfree")
