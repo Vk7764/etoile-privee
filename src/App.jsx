@@ -73,9 +73,9 @@ function getOwnerKey() {
 }
 
 const COMPOSE_PLACEHOLDER = {
-  en: 'Tell us what is happening. What do you want to say, what feels hard to put into words, or is there a memory we should include?',
+  en: 'Write what really happened and how you feel. Only real moments and facts you mention will be used, nothing will be made up.',
   hi: 'बताइए क्या चल रहा है, आप क्या कहना चाहते हैं, कोई उलझन है, या कोई ख़ास याद जो इसमें होनी चाहिए?',
-  'hi-Latn': 'Batayein kya chal raha hai, aap kya kehna chahte hain, koi uljhan hai, ya koi khaas yaad jo shamil honi chahiye?',
+  'hi-Latn': 'Jo sach mein hua hai aur jaisa feel ho raha hai wo likhein. Sirf wahi baatein use hongi jo aap likhenge, kuch bhi bana kar nahi likha jayega.',
   es: 'Cuéntanos qué está pasando, qué quieres decir, qué te cuesta expresar, o si hay un recuerdo que debamos incluir.',
   fr: 'Dites-nous ce qui se passe, ce que vous voulez dire, ce qui est difficile à exprimer, ou un souvenir à inclure.',
 };
