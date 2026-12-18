@@ -18,7 +18,7 @@ from typing import Optional
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, HTMLResponse
 from pydantic import BaseModel, Field
 
 load_dotenv()
@@ -50,6 +50,8 @@ else:
 app = FastAPI(title="Étoile Privée Secure Vault")
 
 ALLOWED_ORIGINS = [
+    "https://www.etoileprivee.in",
+    "https://etoileprivee.in",
     FRONTEND_URL,
     "https://etoile-privee.vercel.app",
     "http://localhost:5173",
@@ -152,12 +154,34 @@ CREATE TABLE IF NOT EXISTS tributes (
 """
 
 
+REPLIES_TABLE_SQL = """
+CREATE TABLE IF NOT EXISTS tribute_replies (
+    token TEXT PRIMARY KEY,
+    choice TEXT NOT NULL,
+    created_at TEXT NOT NULL
+)
+"""
+
+# Server par canonical (English) label store hote hain, taaki frontend ki language se fark na pade
+REPLY_OPTIONS = {
+    "Crush (Bold Confession)": ["Yes", "Not yet"],
+    "Family / Parents": ["Send a thank-you", "Maybe later"],
+    "Ride-or-Die Best Friend": ["Hug", "Roast me"],
+}
+
+
 def init_db():
     if USE_POSTGRES:
         with db_session() as conn:
             db_execute(conn, CREATE_TRIBUTES_SQL)
             db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS owner_hash TEXT")
             db_execute(conn, "CREATE INDEX IF NOT EXISTS idx_tributes_owner_hash ON tributes(owner_hash)")
+            db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS occasion TEXT NOT NULL DEFAULT 'christmas'")
+            db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS locale TEXT NOT NULL DEFAULT 'en'")
+            db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS unlock_at TEXT")
+            db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS photo_url TEXT")
+            db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS audio_url TEXT")
+            db_execute(conn, REPLIES_TABLE_SQL)
         return
 
     with db_session() as conn:
@@ -222,7 +246,13 @@ def init_db():
             ("razorpay_payment_id", "TEXT"),
             ("verified_at", "TEXT"),
             ("owner_hash", "TEXT"),
+            ("occasion", "TEXT NOT NULL DEFAULT 'christmas'"),
+            ("locale", "TEXT NOT NULL DEFAULT 'en'"),
+            ("unlock_at", "TEXT"),
+            ("photo_url", "TEXT"),
+            ("audio_url", "TEXT"),
         ]
+        conn.execute(REPLIES_TABLE_SQL)
         for col_name, col_def in migrations:
             if col_name not in existing_cols:
                 conn.execute(f"ALTER TABLE tributes ADD COLUMN {col_name} {col_def}")
@@ -255,6 +285,46 @@ class CreateOrderRequest(BaseModel):
     show_amount: bool = True
     is_live_test: bool = False
     owner_key: Optional[str] = Field(default="", max_length=120)
+    occasion: Optional[str] = Field(default="christmas", max_length=40)
+    locale: Optional[str] = Field(default="en", max_length=12)
+    unlock_at: Optional[str] = Field(default="", max_length=10)
+
+
+def _ist_today() -> str:
+    from datetime import timedelta
+    return datetime.now(timezone(timedelta(hours=5, minutes=30))).date().isoformat()
+
+
+def _clean_unlock(value: Optional[str]) -> Optional[str]:
+    v = (value or "").strip()
+    if not v:
+        return None
+    try:
+        datetime.strptime(v, "%Y-%m-%d")
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Unlock date must be YYYY-MM-DD.")
+    if v < _ist_today():
+        raise HTTPException(status_code=400, detail="Unlock date cannot be in the past.")
+    return v
+
+
+ALLOWED_LOCALES = {"en", "hi", "hi-Latn", "es", "fr"}
+
+
+def _clean_locale(value: Optional[str]) -> str:
+    v = (value or "en").strip()
+    return v if v in ALLOWED_LOCALES else "en"
+
+
+ALLOWED_OCCASIONS = {
+    "christmas", "birthday", "anniversary", "diwali", "eid",
+    "new_year", "sorry", "miss_you", "thank_you",
+}
+
+
+def _clean_occasion(value: Optional[str]) -> str:
+    v = (value or "christmas").strip().lower()
+    return v if v in ALLOWED_OCCASIONS else "christmas"
 
 
 class VerifyPaymentRequest(BaseModel):
@@ -342,6 +412,8 @@ def get_gateway_config():
 
 @app.post("/api/tributes/create-order")
 def create_tribute_order(payload: CreateOrderRequest):
+    _clean_unlock(payload.unlock_at)
+
     if not payload.is_live_test and payload.amount_usd < 1000:
         raise HTTPException(status_code=400, detail="Minimum monument commission is $1,000 USD.")
 
@@ -439,6 +511,24 @@ def create_tribute_order(payload: CreateOrderRequest):
                     gateway_order_id,
                     datetime.now(timezone.utc).isoformat(),
                 ),
+            )
+        with db_session() as conn:
+            db_execute(
+                conn,
+                "UPDATE tributes SET occasion = ? WHERE token = ?",
+                (_clean_occasion(payload.occasion), token),
+            )
+        with db_session() as conn:
+            db_execute(
+                conn,
+                "UPDATE tributes SET locale = ? WHERE token = ?",
+                (_clean_locale(payload.locale), token),
+            )
+        with db_session() as conn:
+            db_execute(
+                conn,
+                "UPDATE tributes SET unlock_at = ? WHERE token = ?",
+                (_clean_unlock(payload.unlock_at), token),
             )
         if payload.owner_key and len(payload.owner_key) >= 16:
             with db_session() as conn:
@@ -573,6 +663,31 @@ def get_verified_tribute(token: str):
     if row["status"] != "VERIFIED":
         raise HTTPException(status_code=403, detail="This tribute has not been settled yet.")
 
+    unlock = row["unlock_at"] or ""
+    if unlock and _ist_today() < unlock:
+        # Message aur personal fields is response mein nahi jaate
+        return {
+            "verified": True,
+            "locked": True,
+            "unlock_at": unlock,
+            "token": row["token"],
+            "serial_id": row["serial_id"],
+            "recipient_name": row["recipient_name"],
+            "sender_name": row["sender_name"],
+            "relationship": row["relationship"],
+            "occasion": row["occasion"] or "christmas",
+            "locale": row["locale"] or "en",
+            "amount_usd": row["amount_usd"],
+            "show_amount": False,
+            "is_live_test": (row["amount_subunits"] == 100 and row["currency"] == "INR"),
+            "message": None,
+            "nickname": "",
+            "memory_note": "",
+            "dedication_date": "",
+            "star_alignment": "",
+            "symphony_id": row["symphony_id"] or "celesta",
+        }
+
     return {
         "verified": True,
         "token": row["token"],
@@ -585,11 +700,50 @@ def get_verified_tribute(token: str):
         "star_alignment": row["star_alignment"] or "Lyra • Vega Zenith",
         "symphony_id": row["symphony_id"] or "celesta",
         "memory_note": row["memory_note"],
+        "photo_url": row["photo_url"] or None,
+        "audio_url": row["audio_url"] or None,
+        "reply": _get_reply(row["token"]),
         "message": row["message"],
         "amount_usd": row["amount_usd"],
         "show_amount": bool(row["show_amount"]),
+        "occasion": row["occasion"] or "christmas",
+        "locale": row["locale"] or "en",
         "is_live_test": (row["amount_subunits"] == 100 and row["currency"] == "INR"),
     }
+
+
+def _get_reply(token: str):
+    with db_session() as conn:
+        row = db_fetchone(conn, "SELECT choice FROM tribute_replies WHERE token = ?", (token,))
+    return row["choice"] if row else None
+
+
+class ReplyRequest(BaseModel):
+    choice_index: int = Field(..., ge=0, le=1)
+
+
+@app.post("/api/tributes/{token}/reply")
+def submit_reply(token: str, payload: ReplyRequest):
+    with db_session() as conn:
+        row = db_fetchone(conn, "SELECT status, relationship, unlock_at FROM tributes WHERE token = ?", (token,))
+        if not row or row["status"] != "VERIFIED":
+            raise HTTPException(status_code=404, detail="Tribute not found.")
+        options = REPLY_OPTIONS.get(row["relationship"])
+        if not options:
+            raise HTTPException(status_code=400, detail="This tribute does not accept replies.")
+        unlock = row["unlock_at"] or ""
+        if unlock and _ist_today() < unlock:
+            raise HTTPException(status_code=403, detail="This tribute is still sealed.")
+        existing = db_fetchone(conn, "SELECT choice FROM tribute_replies WHERE token = ?", (token,))
+        if existing:
+            raise HTTPException(status_code=409, detail="A reply was already saved.")
+        choice = options[payload.choice_index]
+        db_execute(
+            conn,
+            "INSERT INTO tribute_replies (token, choice, created_at) VALUES (?, ?, ?)",
+            (token, choice, datetime.now(timezone.utc).isoformat()),
+        )
+    return {"ok": True, "choice": choice}
 
 
 class ClaimRequest(BaseModel):
@@ -623,7 +777,7 @@ def list_owner_tributes(key: str):
     sql = (
         "SELECT token, serial_id, recipient_name, sender_name, relationship, nickname, "
         "dedication_date, star_alignment, symphony_id, memory_note, message, "
-        "amount_usd, amount_subunits, currency, show_amount, verified_at "
+        "amount_usd, amount_subunits, currency, show_amount, verified_at, occasion, photo_url, audio_url, unlock_at "
         "FROM tributes WHERE owner_hash = ? AND status = 'VERIFIED' "
         "ORDER BY verified_at DESC LIMIT 50"
     )
@@ -643,7 +797,240 @@ def list_owner_tributes(key: str):
         d.pop("amount_subunits", None)
         d.pop("currency", None)
         items.append(d)
+    if items:
+        with db_session() as conn:
+            for it in items:
+                r = db_fetchone(conn, "SELECT choice, created_at FROM tribute_replies WHERE token = ?", (it["token"],))
+                it["reply"] = r["choice"] if r else None
+                it["reply_at"] = r["created_at"] if r else None
     return {"items": items}
+
+
+OCCASION_GREETINGS_I18N = {
+    "hi-Latn": {
+        "christmas": "Merry Christmas", "birthday": "Happy Birthday",
+        "anniversary": "Happy Anniversary", "diwali": "Happy Diwali",
+        "eid": "Eid Mubarak", "new_year": "Happy New Year",
+        "sorry": "Sorry, sach mein", "miss_you": "Miss You", "thank_you": "Shukriya",
+    },
+    "hi": {
+        "christmas": "क्रिसमस मुबारक", "birthday": "जन्मदिन मुबारक",
+        "anniversary": "सालगिरह मुबारक", "diwali": "दीवाली मुबारक",
+        "eid": "ईद मुबारक", "new_year": "नए साल की शुभकामनाएँ",
+        "sorry": "सच्चे दिल से माफ़ी", "miss_you": "तुम्हारी याद आ रही है", "thank_you": "शुक्रिया",
+    },
+    "es": {
+        "christmas": "Feliz Navidad", "birthday": "Feliz cumpleaños",
+        "anniversary": "Feliz aniversario", "diwali": "Feliz Diwali",
+        "eid": "Feliz Eid", "new_year": "Feliz Año Nuevo",
+        "sorry": "Lo siento de verdad", "miss_you": "Te extraño", "thank_you": "Gracias",
+    },
+    "fr": {
+        "christmas": "Joyeux Noël", "birthday": "Joyeux anniversaire",
+        "anniversary": "Joyeux anniversaire de mariage", "diwali": "Joyeux Diwali",
+        "eid": "Joyeux Aïd", "new_year": "Bonne année",
+        "sorry": "Je suis sincèrement désolé", "miss_you": "Tu me manques", "thank_you": "Merci",
+    },
+}
+
+# {s} ki jagah sender ka naam aata hai
+SHARE_FROM = {
+    "en": "— from {s}",
+    "hi-Latn": "— {s} ki taraf se",
+    "hi": "— {s} की ओर से",
+    "es": "— de {s}",
+    "fr": "— de la part de {s}",
+}
+
+SHARE_DESCRIPTIONS = {
+    "en": "Break the 24K gold wax seal to unveil your private Étoile Privée tribute.",
+    "hi": "अपना निजी Étoile Privée उपहार देखने के लिए 24K सोने की मोहर खोलें।",
+    "hi-Latn": "Apna private Étoile Privée tribute dekhne ke liye 24K gold seal kholein.",
+    "es": "Rompe el sello de cera dorada de 24K para descubrir tu tributo privado de Étoile Privée.",
+    "fr": "Brisez le sceau de cire d’or 24 carats pour découvrir votre hommage privé Étoile Privée.",
+}
+
+OCCASION_GREETINGS = {
+    "christmas": "Merry Christmas",
+    "birthday": "Happy Birthday",
+    "anniversary": "Happy Anniversary",
+    "diwali": "Happy Diwali",
+    "eid": "Eid Mubarak",
+    "new_year": "Happy New Year",
+    "sorry": "I Am Truly Sorry",
+    "miss_you": "I Miss You",
+    "thank_you": "Thank You",
+}
+
+
+@app.get("/api/share/{token}", response_class=HTMLResponse)
+def share_preview(token: str):
+    import html as _html
+
+    with db_session() as conn:
+        row = db_fetchone(
+            conn,
+            "SELECT recipient_name, sender_name, occasion, locale, status FROM tributes WHERE token = ?",
+            (token,),
+        )
+
+    site = FRONTEND_URL.rstrip("/")
+    page_url = f"{site}/?tribute={token}"
+    image_url = f"{site}/og-share.png"
+
+    # Sirf VERIFIED cards ka naam preview mein dikhega. Message kabhi nahi.
+    if row and row["status"] == "VERIFIED":
+        loc = _clean_locale(row["locale"])
+        occ = row["occasion"] or "christmas"
+        greeting = (
+            OCCASION_GREETINGS_I18N.get(loc, {}).get(occ)
+            or OCCASION_GREETINGS.get(occ, "A Special Tribute")
+        )
+        from_tpl = SHARE_FROM.get(loc, SHARE_FROM["en"])
+        title = f"{greeting}, {row['recipient_name']} {from_tpl.replace('{s}', row['sender_name'])}"
+        description = SHARE_DESCRIPTIONS.get(_clean_locale(row["locale"]), SHARE_DESCRIPTIONS["en"])
+    else:
+        title = "Étoile Privée — Bespoke Monuments"
+        description = "Commission a private, bespoke digital tribute."
+
+    t = _html.escape(title, quote=True)
+    d = _html.escape(description, quote=True)
+    p = _html.escape(page_url, quote=True)
+    i = _html.escape(image_url, quote=True)
+
+    body = f"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{t}</title>
+<meta name="description" content="{d}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Étoile Privée">
+<meta property="og:title" content="{t}">
+<meta property="og:description" content="{d}">
+<meta property="og:url" content="{p}">
+<meta property="og:image" content="{i}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{t}">
+<meta name="twitter:description" content="{d}">
+<meta name="twitter:image" content="{i}">
+<meta http-equiv="refresh" content="0;url={p}">
+</head>
+<body></body>
+</html>"""
+
+    return HTMLResponse(content=body, headers={"Cache-Control": "public, max-age=300"})
+
+
+class PhotoSignRequest(BaseModel):
+    key: str = Field(..., min_length=16, max_length=120)
+
+
+class PhotoSaveRequest(BaseModel):
+    key: str = Field(..., min_length=16, max_length=120)
+    url: str = Field(..., min_length=20, max_length=500)
+
+
+def _load_owned_verified(token: str, key: str):
+    with db_session() as conn:
+        row = db_fetchone(conn, "SELECT status, owner_hash FROM tributes WHERE token = ?", (token,))
+    if not row or row["status"] != "VERIFIED":
+        raise HTTPException(status_code=404, detail="Tribute not found.")
+    if row["owner_hash"] != _owner_hash(key):
+        raise HTTPException(status_code=403, detail="Only the sender can add a photo.")
+
+
+@app.post("/api/tributes/{token}/photo-sign")
+def photo_sign(token: str, payload: PhotoSignRequest):
+    import time
+    cloud = os.getenv("CLOUDINARY_CLOUD_NAME", "").strip()
+    api_key = os.getenv("CLOUDINARY_API_KEY", "").strip()
+    api_secret = os.getenv("CLOUDINARY_API_SECRET", "").strip()
+    if not (cloud and api_key and api_secret):
+        raise HTTPException(status_code=503, detail="Photo uploads are not configured.")
+
+    _load_owned_verified(token, payload.key)
+
+    moderation = os.getenv("CLOUDINARY_MODERATION", "").strip() or None
+    ts = int(time.time())
+    params = {"folder": "etoile", "overwrite": "false", "public_id": token, "timestamp": ts}
+    if moderation:
+        params["moderation"] = moderation
+
+    to_sign = "&".join(f"{k}={params[k]}" for k in sorted(params)) + api_secret
+    signature = hashlib.sha1(to_sign.encode("utf-8")).hexdigest()
+
+    return {
+        "cloud_name": cloud,
+        "api_key": api_key,
+        "timestamp": ts,
+        "signature": signature,
+        "folder": "etoile",
+        "public_id": token,
+        "moderation": moderation,
+    }
+
+
+@app.post("/api/tributes/{token}/photo")
+def photo_save(token: str, payload: PhotoSaveRequest):
+    cloud = os.getenv("CLOUDINARY_CLOUD_NAME", "").strip()
+    prefix = f"https://res.cloudinary.com/{cloud}/image/upload/"
+    if not cloud or not payload.url.startswith(prefix) or f"/etoile/{token}." not in payload.url:
+        raise HTTPException(status_code=400, detail="Invalid photo URL.")
+
+    _load_owned_verified(token, payload.key)
+
+    with db_session() as conn:
+        db_execute(conn, "UPDATE tributes SET photo_url = ? WHERE token = ?", (payload.url, token))
+    return {"ok": True}
+
+
+@app.post("/api/tributes/{token}/audio-sign")
+def audio_sign(token: str, payload: PhotoSignRequest):
+    import time
+    cloud = os.getenv("CLOUDINARY_CLOUD_NAME", "").strip()
+    api_key = os.getenv("CLOUDINARY_API_KEY", "").strip()
+    api_secret = os.getenv("CLOUDINARY_API_SECRET", "").strip()
+    if not (cloud and api_key and api_secret):
+        raise HTTPException(status_code=503, detail="Voice uploads are not configured.")
+
+    _load_owned_verified(token, payload.key)
+
+    moderation = os.getenv("CLOUDINARY_MODERATION", "").strip() or None
+    ts = int(time.time())
+    public_id = f"{token}_audio"
+    params = {"folder": "etoile", "overwrite": "false", "public_id": public_id, "timestamp": ts}
+    if moderation:
+        params["moderation"] = moderation
+
+    to_sign = "&".join(f"{k}={params[k]}" for k in sorted(params)) + api_secret
+    signature = hashlib.sha1(to_sign.encode("utf-8")).hexdigest()
+
+    return {
+        "cloud_name": cloud,
+        "api_key": api_key,
+        "timestamp": ts,
+        "signature": signature,
+        "folder": "etoile",
+        "public_id": public_id,
+        "moderation": moderation,
+    }
+
+
+@app.post("/api/tributes/{token}/audio")
+def audio_save(token: str, payload: PhotoSaveRequest):
+    cloud = os.getenv("CLOUDINARY_CLOUD_NAME", "").strip()
+    prefix = f"https://res.cloudinary.com/{cloud}/video/upload/"
+    if not cloud or not payload.url.startswith(prefix) or f"/etoile/{token}_audio." not in payload.url:
+        raise HTTPException(status_code=400, detail="Invalid audio URL.")
+
+    _load_owned_verified(token, payload.key)
+
+    with db_session() as conn:
+        db_execute(conn, "UPDATE tributes SET audio_url = ? WHERE token = ?", (payload.url, token))
+    return {"ok": True}
 
 
 @app.post("/api/webhooks/cashfree")

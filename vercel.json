@@ -1,0 +1,16 @@
+{
+  "rewrites": [
+    {
+      "source": "/",
+      "has": [
+        { "type": "query", "key": "tribute", "value": "(?<token>[a-f0-9]{32})" },
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": "(?i).*(WhatsApp|facebookexternalhit|Facebot|Twitterbot|TelegramBot|Slackbot|LinkedInBot|Discordbot|Pinterest).*"
+        }
+      ],
+      "destination": "https://etoile-privee-api.onrender.com/api/share/:token"
+    }
+  ]
+}

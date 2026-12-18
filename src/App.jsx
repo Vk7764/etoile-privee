@@ -39,6 +39,9 @@ import {
   FlaskConical,
   Zap,
 } from 'lucide-react';
+import { OCCASIONS, getOccasion, getTributeMessages } from './occasions.js';
+import { getRevealConfig } from './reveals.js';
+import { makeT, LANGUAGES, detectLang, MEMORY_PREFIX, occasionLabel, relationshipLabel } from './i18n.js';
 
 const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/$/, '');
 if (import.meta.env.PROD && API_URL.includes('localhost')) {
@@ -909,6 +912,184 @@ function CelestialStageCanvas({
   );
 }
 
+function VoiceNoteRecorder({ token, hasAudio, onSaved }) {
+  const [phase, setPhase] = useState('idle'); // idle | recording | ready | busy | done
+  const [secs, setSecs] = useState(0);
+  const [msg, setMsg] = useState('');
+  const [blob, setBlob] = useState(null);
+  const recRef = useRef(null);
+  const chunksRef = useRef([]);
+  const timerRef = useRef(null);
+  const mimeRef = useRef('');
+  const streamRef = useRef(null);
+
+  const stopRecording = () => {
+    clearInterval(timerRef.current);
+    if (recRef.current && recRef.current.state !== 'inactive') recRef.current.stop();
+  };
+
+  useEffect(() => {
+    return () => {
+      clearInterval(timerRef.current);
+      if (recRef.current && recRef.current.state !== 'inactive') recRef.current.stop();
+      if (streamRef.current) streamRef.current.getTracks().forEach((t) => t.stop());
+    };
+  }, []);
+
+  const start = async () => {
+    setMsg('');
+    if (typeof MediaRecorder === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      setMsg('Voice recording is not supported in this browser. Try Chrome or Safari.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
+      const type = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find(
+        (t) => MediaRecorder.isTypeSupported?.(t)
+      );
+      const rec = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+      mimeRef.current = rec.mimeType || type || 'audio/webm';
+      chunksRef.current = [];
+      rec.ondataavailable = (e) => {
+        if (e.data && e.data.size) chunksRef.current.push(e.data);
+      };
+      rec.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        streamRef.current = null;
+        setBlob(new Blob(chunksRef.current, { type: mimeRef.current }));
+        setPhase('ready');
+      };
+      recRef.current = rec;
+      rec.start();
+      setSecs(0);
+      setPhase('recording');
+      let n = 0;
+      timerRef.current = setInterval(() => {
+        n += 1;
+        setSecs(n);
+        if (n >= 20) stopRecording();
+      }, 1000);
+    } catch {
+      setMsg('Microphone permission was denied.');
+    }
+  };
+
+  const upload = async () => {
+    if (!blob) return;
+    if (blob.size > 3 * 1024 * 1024) {
+      setMsg('Voice note is too large. Record a shorter one.');
+      return;
+    }
+    setPhase('busy');
+    setMsg('');
+    const key = getOwnerKey();
+    const encToken = encodeURIComponent(token);
+    try {
+      const signRes = await fetch(`${API_URL}/api/tributes/${encToken}/audio-sign`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key }),
+      });
+      const sign = await signRes.json().catch(() => ({}));
+      if (!signRes.ok) throw new Error(sign.detail || 'Could not start voice upload.');
+
+      const ext = mimeRef.current.includes('mp4') ? 'mp4' : 'webm';
+      const form = new FormData();
+      form.append('file', blob, `voice.${ext}`);
+      form.append('api_key', sign.api_key);
+      form.append('timestamp', String(sign.timestamp));
+      form.append('signature', sign.signature);
+      form.append('folder', sign.folder);
+      form.append('public_id', sign.public_id);
+      form.append('overwrite', 'false');
+      if (sign.moderation) form.append('moderation', sign.moderation);
+
+      const upRes = await fetch(`https://api.cloudinary.com/v1_1/${sign.cloud_name}/video/upload`, {
+        method: 'POST',
+        body: form,
+      });
+      const up = await upRes.json().catch(() => ({}));
+      if (!upRes.ok || !up.secure_url) {
+        throw new Error(up?.error?.message || 'The voice note was rejected. Try again.');
+      }
+
+      const saveRes = await fetch(`${API_URL}/api/tributes/${encToken}/audio`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key, url: up.secure_url }),
+      });
+      if (!saveRes.ok) throw new Error('Voice note uploaded but could not be linked. Try again.');
+
+      onSaved(up.secure_url);
+      setPhase('done');
+      setMsg('Voice note added. The recipient will hear it when they unveil the tribute.');
+    } catch (err) {
+      setPhase('ready');
+      setMsg(err.message || 'Voice upload failed.');
+    }
+  };
+
+  const previewUrl = useMemo(() => (blob ? URL.createObjectURL(blob) : ''), [blob]);
+
+  if (hasAudio || phase === 'done') {
+    return <p className="text-xs text-emerald-300">Voice note attached.</p>;
+  }
+
+  return (
+    <div>
+      {phase === 'idle' && (
+        <button
+          type="button"
+          onClick={start}
+          className="w-full py-2 rounded-lg border border-[#D4AF37]/40 text-[#FDE68A] text-xs font-semibold hover:border-[#D4AF37] cursor-pointer"
+        >
+          Record a voice note (max 20 sec)
+        </button>
+      )}
+      {phase === 'recording' && (
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-rose-300 animate-pulse">Recording... {secs}s / 20s</span>
+          <button
+            type="button"
+            onClick={stopRecording}
+            className="ml-auto px-3 py-1.5 rounded-lg bg-rose-500/80 text-white text-xs font-semibold cursor-pointer"
+          >
+            Stop
+          </button>
+        </div>
+      )}
+      {(phase === 'ready' || phase === 'busy') && blob && (
+        <div className="flex flex-col gap-2">
+          <audio controls src={previewUrl} className="w-full h-9" />
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={phase === 'busy'}
+              onClick={upload}
+              className="flex-1 py-2 rounded-lg bg-[#D4AF37] text-[#050507] text-xs font-bold cursor-pointer disabled:opacity-60"
+            >
+              {phase === 'busy' ? 'Uploading voice note...' : 'Attach this voice note'}
+            </button>
+            <button
+              type="button"
+              disabled={phase === 'busy'}
+              onClick={() => {
+                setBlob(null);
+                setPhase('idle');
+              }}
+              className="px-3 py-2 rounded-lg border border-[#D4AF37]/30 text-[#FAF6EE]/80 text-xs cursor-pointer disabled:opacity-60"
+            >
+              Re-record
+            </button>
+          </div>
+        </div>
+      )}
+      {msg && <p className="text-xs text-[#FDE68A] mt-2">{msg}</p>}
+    </div>
+  );
+}
+
 export default function App() {
   const { tributeToken, callbackOrderId } = useMemo(() => {
     const params = new URLSearchParams(window.location.search);
@@ -952,6 +1133,7 @@ export default function App() {
   const [vaultOpened, setVaultOpened] = useState(false);
 
   const [relationship, setRelationship] = useState('Lover / Soulmate');
+  const [occasion, setOccasion] = useState('christmas');
   const [recipientName, setRecipientName] = useState('Elena');
   const [nickname, setNickname] = useState('My Safe Harbor');
   const [senderName, setSenderName] = useState('Julian');
@@ -976,6 +1158,29 @@ export default function App() {
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedVault, setCopiedVault] = useState(false);
+  const [recipientReply, setRecipientReply] = useState('');
+  const [replyError, setReplyError] = useState('');
+  const [unlockDate, setUnlockDate] = useState('');
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoMsg, setPhotoMsg] = useState('');
+  const [lang, setLang] = useState(() => detectLang());
+  // Recipient ka page sender ki language mein khulega, kyunki message bhi wahi hai
+  const activeLang = tributeToken && verifiedTribute?.locale ? verifiedTribute.locale : lang;
+  const T = makeT(activeLang);
+
+  const changeLang = (code) => {
+    setLang(code);
+    try {
+      localStorage.setItem('etoile_lang', code);
+    } catch {
+      // ignore
+    }
+  };
+
+  useEffect(() => {
+    // Hinglish Latin script mein hai, isliye html lang 'en' rakhte hain
+    document.documentElement.lang = activeLang === 'hi' ? 'hi' : activeLang === 'hi-Latn' ? 'en' : activeLang;
+  }, [activeLang]);
   const [burstTrigger, setBurstTrigger] = useState(0);
   const [wishTrigger, setWishTrigger] = useState(0);
   const [wishGranted, setWishGranted] = useState(false);
@@ -1300,14 +1505,24 @@ export default function App() {
 
   const handleSelectRelationship = (relId) => {
     setRelationship(relId);
-    const list = POETIC_TRIBUTES[relId] || POETIC_TRIBUTES['Lover / Soulmate'];
+    const list = getTributeMessages(occasion, relId, lang) || POETIC_TRIBUTES[relId] || POETIC_TRIBUTES['Lover / Soulmate'];
     setMessage(list[0]);
     setTributeIdx(0);
     setBurstTrigger((n) => n + 1);
   };
 
+  const handleSelectOccasion = (occId) => {
+    setOccasion(occId);
+    const list =
+      getTributeMessages(occId, relationship, lang) ||
+      POETIC_TRIBUTES[relationship] ||
+      POETIC_TRIBUTES['Lover / Soulmate'];
+    setMessage(list[0]);
+    setTributeIdx(0);
+  };
+
   const handleComposePoetic = () => {
-    const list = POETIC_TRIBUTES[relationship] || POETIC_TRIBUTES['Lover / Soulmate'];
+    const list = getTributeMessages(occasion, relationship, lang) || POETIC_TRIBUTES[relationship] || POETIC_TRIBUTES['Lover / Soulmate'];
     const nextIdx = (tributeIdx + 1) % list.length;
     setTributeIdx(nextIdx);
     const baseText = list[nextIdx];
@@ -1315,7 +1530,7 @@ export default function App() {
     const cleanMem = memoryNote.trim();
     const prefix = cleanNick ? `${cleanNick} — ` : '';
     const suffix = cleanMem
-      ? ` Forever etched in my memory is ${cleanMem.charAt(0).toLowerCase() + cleanMem.slice(1)}.`
+      ? ` ${MEMORY_PREFIX[lang] || MEMORY_PREFIX.en} ${cleanMem.charAt(0).toLowerCase() + cleanMem.slice(1)}.`
       : '';
     setMessage(`${prefix}${baseText}${suffix}`);
   };
@@ -1356,6 +1571,7 @@ export default function App() {
         message: message.trim(),
         amount_usd: enforcedUsd,
         show_amount: showAmount,
+        occasion,
         is_live_test: isLiveTest || Boolean(verifyData.is_live_test),
         minted_at: new Date().toISOString(),
       };
@@ -1374,6 +1590,7 @@ export default function App() {
       memoryNote,
       message,
       showAmount,
+      occasion,
       saveToLocalVault,
     ]
   );
@@ -1411,6 +1628,9 @@ export default function App() {
           amount_usd: enforcedUsd,
           show_amount: showAmount,
           is_live_test: isLiveTest,
+          occasion,
+          locale: lang,
+          unlock_at: unlockDate,
           owner_key: getOwnerKey(),
         }),
       });
@@ -1664,6 +1884,77 @@ export default function App() {
     link.click();
   };
 
+  const handleAddPhoto = async (file) => {
+    if (!file || !settledData) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) {
+      setPhotoMsg('Please choose a JPG, PNG or WEBP image under 5 MB.');
+      return;
+    }
+    setPhotoBusy(true);
+    setPhotoMsg('');
+    const token = encodeURIComponent(settledData.token);
+    const key = getOwnerKey();
+    try {
+      const signRes = await fetch(`${API_URL}/api/tributes/${token}/photo-sign`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key }),
+      });
+      const sign = await signRes.json().catch(() => ({}));
+      if (!signRes.ok) throw new Error(sign.detail || 'Could not start photo upload.');
+
+      const form = new FormData();
+      form.append('file', file);
+      form.append('api_key', sign.api_key);
+      form.append('timestamp', String(sign.timestamp));
+      form.append('signature', sign.signature);
+      form.append('folder', sign.folder);
+      form.append('public_id', sign.public_id);
+      form.append('overwrite', 'false');
+      if (sign.moderation) form.append('moderation', sign.moderation);
+
+      const upRes = await fetch(`https://api.cloudinary.com/v1_1/${sign.cloud_name}/image/upload`, {
+        method: 'POST',
+        body: form,
+      });
+      const up = await upRes.json().catch(() => ({}));
+      if (!upRes.ok || !up.secure_url) {
+        throw new Error(up?.error?.message || 'The photo was rejected. Try a different image.');
+      }
+
+      const saveRes = await fetch(`${API_URL}/api/tributes/${token}/photo`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key, url: up.secure_url }),
+      });
+      if (!saveRes.ok) throw new Error('Photo uploaded but could not be linked. Try again.');
+
+      setSettledData((d) => (d ? { ...d, photo_url: up.secure_url } : d));
+      setPhotoMsg('Photo added. The recipient will see it when they unveil the tribute.');
+    } catch (err) {
+      setPhotoMsg(err.message || 'Photo upload failed.');
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
+
+  const submitReply = async (index, label) => {
+    if (!verifiedTribute?.token) return;
+    setReplyError('');
+    try {
+      const res = await fetch(`${API_URL}/api/tributes/${encodeURIComponent(verifiedTribute.token)}/reply`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ choice_index: index }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.detail || 'Reply could not be saved. Please try again.');
+      setRecipientReply(label);
+    } catch (err) {
+      setReplyError(err.message || 'Reply could not be saved. Please try again.');
+    }
+  };
+
   const handleCopyText = (text, setFlag) => {
     navigator.clipboard.writeText(text);
     setFlag(true);
@@ -1679,7 +1970,7 @@ export default function App() {
         <div className="min-h-[100dvh] bg-[#050507] text-[#FAF6EE] flex flex-col items-center justify-center p-6 text-center">
           <EtoileBrandLogo size={64} className="mb-5 animate-pulse" />
           <p className="text-xs tracking-[0.28em] text-[#D4AF37] uppercase mb-2">Étoile Privée Christmas Vault</p>
-          <h1 className="text-2xl font-serif text-[#FAF6EE]">Verifying Cryptographic Settlement...</h1>
+          <h1 className="text-2xl font-serif text-[#FAF6EE]">{T.verifying}</h1>
           <p className="text-sm text-[#FAF6EE]/60 mt-2 max-w-md">
             Confirming payment signature and serial authenticity before unveiling this Christmas monument.
           </p>
@@ -1695,7 +1986,7 @@ export default function App() {
               <AlertTriangle className="w-7 h-7 text-rose-400" />
             </div>
             <p className="text-xs tracking-[0.25em] text-rose-400 uppercase mb-1">Access Denied • Unpaid Link</p>
-            <h1 className="text-2xl font-serif text-[#FAF6EE] mb-3">Unverified Tribute Locked</h1>
+            <h1 className="text-2xl font-serif text-[#FAF6EE] mb-3">{T.locked_title}</h1>
             <p className="text-sm text-[#FAF6EE]/70 leading-relaxed mb-6">
               {verifyError || 'This tribute link has not been settled yet and cannot be opened or downloaded.'}
             </p>
@@ -1704,7 +1995,7 @@ export default function App() {
               className="inline-flex items-center justify-center gap-2 w-full py-3 px-5 rounded-xl bg-[#D4AF37] text-[#050507] font-semibold text-sm hover:bg-[#E5C158] transition"
             >
               <Crown className="w-4 h-4" />
-              Back to Étoile Privée
+              {T.back_home}
             </a>
           </div>
         </div>
@@ -1712,6 +2003,33 @@ export default function App() {
     }
 
     const verifiedTheme = getRelationshipTheme(verifiedTribute.relationship);
+    const revealCfg = getRevealConfig(verifiedTribute.relationship, activeLang);
+
+    if (verifiedTribute.locked) {
+      const dateText = new Date(`${verifiedTribute.unlock_at}T00:00:00+05:30`).toLocaleDateString(undefined, {
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric',
+      });
+      return (
+        <div className="min-h-[100dvh] bg-[#050507] text-[#FAF6EE] flex flex-col items-center justify-center p-6 text-center">
+          <div className="max-w-md w-full rounded-2xl border border-[#D4AF37]/45 bg-[#0C0D12] p-8">
+            <EtoileBrandLogo size={54} className="mx-auto mb-4" />
+            <p className="text-xs tracking-[0.25em] text-[#D4AF37] uppercase mb-2">Sealed Until</p>
+            <h1 className="text-2xl font-serif text-[#FAF6EE] mb-3">{dateText}</h1>
+            <p className="text-sm text-[#FAF6EE]/70 leading-relaxed mb-6">
+              {verifiedTribute.sender_name} ne ye tribute {verifiedTribute.recipient_name} ke liye ek khaas din tak seal kiya hai. Usi din ye khulega.
+            </p>
+            <a
+              href={window.location.pathname}
+              className="inline-flex items-center justify-center gap-2 w-full py-3 px-5 rounded-xl border border-[#D4AF37]/40 text-[#FDE68A] text-sm"
+            >
+              {T.back_home}
+            </a>
+          </div>
+        </div>
+      );
+    }
     const verifiedSymphony = getSymphonyConfig(verifiedTribute.symphony_id);
 
     if (!vaultOpened) {
@@ -1754,8 +2072,8 @@ export default function App() {
             <button
               onClick={() => {
                 setVaultOpened(true);
-                setBurstTrigger((n) => n + 1);
-                playSealFlourish();
+                if (revealCfg.burstOnOpen) setBurstTrigger((n) => n + 1);
+                if (revealCfg.flourishOnOpen) playSealFlourish();
                 startSymphony(tierInfo.tier, verifiedTribute.symphony_id || 'celesta');
               }}
               className="group relative mx-auto my-4 w-32 h-32 sm:w-36 sm:h-36 rounded-full bg-gradient-to-br from-[#FDE68A] via-[#D4AF37] to-[#926F14] p-1 shadow-[0_0_50px_rgba(212,175,55,0.45)] active:scale-95 hover:scale-105 transition-transform cursor-pointer touch-manipulation"
@@ -1763,7 +2081,7 @@ export default function App() {
               <div className="w-full h-full rounded-full bg-[#120E07] border-2 border-[#FDE68A]/70 flex flex-col items-center justify-center px-3">
                 <Gem className="w-7 h-7 sm:w-8 sm:h-8 text-[#FDE68A] mb-1.5 group-hover:rotate-12 transition-transform" />
                 <span className="text-[10px] font-bold tracking-[0.18em] text-[#FDE68A] uppercase leading-tight">
-                  Tap Seal to Unveil
+                  {revealCfg.sealLabel}
                 </span>
               </div>
             </button>
@@ -1800,7 +2118,7 @@ export default function App() {
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#D4AF37]/20 backdrop-blur-md border border-[#D4AF37]/60 text-xs text-[#FDE68A] hover:bg-[#D4AF37]/30 transition cursor-pointer touch-manipulation"
             >
               <Star className="w-3.5 h-3.5 text-[#FDE68A]" />
-              <span>Make a Christmas Wish</span>
+              <span>{T.make_wish}</span>
             </button>
             <button
               onClick={() => setBurstTrigger((n) => n + 1)}
@@ -1831,8 +2149,15 @@ export default function App() {
             {verifiedTribute.star_alignment || 'Lyra • Vega Zenith'}
           </p>
 
+          {verifiedTribute.photo_url && (
+            <img
+              src={verifiedTribute.photo_url}
+              alt=""
+              className="mx-auto mb-4 w-40 h-40 sm:w-56 sm:h-56 object-cover rounded-2xl border border-[#D4AF37]/50"
+            />
+          )}
           <h1 className="text-2xl sm:text-5xl font-serif text-[#FAF6EE] mb-2 [text-shadow:0_2px_14px_rgba(0,0,0,0.98)]">
-            Merry Christmas, {verifiedTribute.recipient_name}
+            {getOccasion(verifiedTribute.occasion).greeting}, {verifiedTribute.recipient_name}
           </h1>
           {verifiedTribute.nickname && (
             <p className="text-base italic font-serif text-[#FDE68A] mb-3 [text-shadow:0_2px_10px_rgba(0,0,0,0.95)]">
@@ -1859,7 +2184,10 @@ export default function App() {
 
           <div className="h-px w-36 bg-gradient-to-r from-transparent via-[#D4AF37]/75 to-transparent mx-auto my-4" />
 
-          <p className="text-base sm:text-xl font-serif italic leading-relaxed text-[#FAF6EE] mb-7 [text-shadow:0_2px_14px_rgba(0,0,0,0.98)]">
+          <p
+            style={{ animation: revealCfg.messageAnim }}
+            className="text-base sm:text-xl font-serif italic leading-relaxed text-[#FAF6EE] mb-7 [text-shadow:0_2px_14px_rgba(0,0,0,0.98)]"
+          >
             “{verifiedTribute.message}”
           </p>
 
@@ -1875,6 +2203,42 @@ export default function App() {
           <p className="text-base sm:text-lg font-serif text-[#FAF6EE] [text-shadow:0_2px_12px_rgba(0,0,0,0.98)]">
             Devotedly yours, <span className="text-[#FDE68A] font-semibold">{verifiedTribute.sender_name}</span>
           </p>
+
+          {revealCfg.cta && (
+            <div className="mb-6 max-w-md mx-auto">
+              <p className="text-xs text-[#FAF6EE]/85 mb-3 [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]">
+                {revealCfg.cta.question}
+                {replyError && <span className="block text-rose-300 mt-1">{replyError}</span>}
+              </p>
+              {(recipientReply || verifiedTribute.reply) ? (
+                <p className="text-sm font-serif italic text-[#FDE68A] [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]">
+                  {revealCfg.cta.after}
+                </p>
+              ) : (
+                <div className="flex flex-wrap justify-center gap-2">
+                  {revealCfg.cta.options.map((opt, i) => (
+                    <button
+                      key={opt}
+                      type="button"
+                      onClick={() => submitReply(i, opt)}
+                      className="px-4 py-2 rounded-xl border border-[#D4AF37]/50 bg-[#050507]/60 text-[#FDE68A] text-xs font-semibold hover:border-[#D4AF37] transition cursor-pointer touch-manipulation"
+                    >
+                      {opt}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {verifiedTribute.audio_url && (
+            <div className="mb-6 max-w-md mx-auto">
+              <p className="text-xs text-[#FAF6EE]/85 mb-2 [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]">
+                A voice note from {verifiedTribute.sender_name}
+              </p>
+              <audio controls preload="none" src={verifiedTribute.audio_url} className="w-full h-10" />
+            </div>
+          )}
 
           <div className="mt-7 pt-5 border-t border-[#D4AF37]/30 flex flex-wrap items-center justify-center gap-2.5">
             <button
@@ -1896,7 +2260,7 @@ export default function App() {
               className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-[#D4AF37]/40 bg-[#090A0F]/75 text-[#FAF6EE] text-xs sm:text-sm hover:border-[#D4AF37] transition"
             >
               <Gift className="w-4 h-4 text-[#D4AF37]" />
-              Commission Your Own
+              {T.commission_own}
             </a>
           </div>
         </div>
@@ -1934,19 +2298,31 @@ export default function App() {
                 Étoile Privée
               </span>
               <span className="text-[9px] sm:text-[10px] tracking-[0.2em] text-[#D4AF37] uppercase block truncate mt-1">
-                Haute-Couture Christmas Monuments
+                {T.header_subtitle}
               </span>
             </div>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <select
+              value={lang}
+              onChange={(e) => changeLang(e.target.value)}
+              aria-label="Language"
+              className="px-2 py-1.5 rounded-full bg-[#0C0D12] border border-[#D4AF37]/40 text-[#FDE68A] text-xs cursor-pointer"
+            >
+              {LANGUAGES.map((l) => (
+                <option key={l.code} value={l.code}>
+                  {l.label}
+                </option>
+              ))}
+            </select>
             <button
               type="button"
               onClick={() => setVaultDrawerOpen(true)}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#D4AF37]/40 bg-[#0C0D12] text-[#FDE68A] text-xs hover:border-[#D4AF37] transition cursor-pointer touch-manipulation"
             >
               <Archive className="w-3.5 h-3.5 text-[#D4AF37]" />
-              <span>My Vault</span>
+              <span>{T.my_vault}</span>
               {mintedVault.length > 0 && (
                 <span className="px-1.5 py-0.2 rounded-full bg-[#D4AF37] text-[#050507] font-bold text-[10px]">
                   {mintedVault.length}
@@ -1963,7 +2339,7 @@ export default function App() {
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#D4AF37]/40 bg-[#D4AF37]/12 text-[#FDE68A] text-xs hover:bg-[#D4AF37]/20 transition cursor-pointer touch-manipulation"
             >
               <Gem className="w-3.5 h-3.5 text-[#D4AF37]" />
-              <span className="hidden sm:inline">Preview Unboxing</span>
+              <span className="hidden sm:inline">{T.preview_unboxing}</span>
               <span className="sm:hidden">Unbox</span>
             </button>
 
@@ -2071,7 +2447,7 @@ export default function App() {
                     {dedicationDate || 'December 25, 2026'} • {starAlignment}
                   </p>
                   <h2 className="text-2xl sm:text-4xl font-serif text-[#FAF6EE] mb-1 [text-shadow:0_2px_12px_rgba(0,0,0,0.98)]">
-                    Merry Christmas, {recipientName || 'Recipient'}
+                    {getOccasion(occasion).greeting}, {recipientName || 'Recipient'}
                   </h2>
                   {nickname && (
                     <p className="text-sm italic font-serif text-[#FDE68A] mb-3 [text-shadow:0_2px_10px_rgba(0,0,0,0.95)]">
@@ -2120,13 +2496,30 @@ export default function App() {
             <div className="rounded-2xl border border-[#D4AF37]/30 bg-[#0C0D12] p-4 sm:p-6">
               <div className="flex items-center justify-between mb-4">
                 <span className="text-[11px] tracking-[0.22em] text-[#D4AF37] uppercase font-semibold">
-                  Act I • Devotion &amp; Christmas Atmosphere
+                  {T.act1}
                 </span>
                 <Feather className="w-4 h-4 text-[#D4AF37]" />
               </div>
 
+              <label className="block text-xs text-[#FAF6EE]/70 mb-2">Occasion</label>
+              <div className="flex flex-wrap gap-1.5 mb-4">
+                {OCCASIONS.map((occ) => (
+                  <button
+                    key={occ.id}
+                    type="button"
+                    onClick={() => handleSelectOccasion(occ.id)}
+                    className={`px-3 py-1.5 rounded-lg text-xs border transition cursor-pointer touch-manipulation ${
+                      occasion === occ.id
+                        ? 'bg-[#D4AF37] text-[#050507] border-[#D4AF37] font-semibold'
+                        : 'bg-[#07080B] text-[#FAF6EE]/80 border-[#D4AF37]/25 hover:border-[#D4AF37]/60'
+                    }`}
+                  >
+                    {occasionLabel(occ.id, lang)}
+                  </button>
+                ))}
+              </div>
               <label className="block text-xs text-[#FAF6EE]/70 mb-2">
-                Who is this tribute for? <span className="text-[#D4AF37]">(Sets Sky &amp; Early-Send Note)</span>
+                {T.who_for} <span className="text-[#D4AF37]">(Sets Sky &amp; Early-Send Note)</span>
               </label>
               <div className="flex flex-wrap gap-1.5 mb-4">
                 {ARCHETYPES.map((arch) => (
@@ -2140,14 +2533,14 @@ export default function App() {
                         : 'bg-[#07080B] text-[#FAF6EE]/80 border-[#D4AF37]/25 hover:border-[#D4AF37]/60'
                     }`}
                   >
-                    {arch.label}
+                    {relationshipLabel(arch.id, lang)}
                   </button>
                 ))}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
                 <div>
-                  <label className="block text-[11px] text-[#FAF6EE]/65 mb-1">Recipient Full Name *</label>
+                  <label className="block text-[11px] text-[#FAF6EE]/65 mb-1">{T.recipient_label}</label>
                   <input
                     type="text"
                     value={recipientName}
@@ -2157,7 +2550,7 @@ export default function App() {
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] text-[#FAF6EE]/65 mb-1">Private Nickname</label>
+                  <label className="block text-[11px] text-[#FAF6EE]/65 mb-1">{T.nickname_label}</label>
                   <input
                     type="text"
                     value={nickname}
@@ -2170,7 +2563,7 @@ export default function App() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
                 <div>
-                  <label className="block text-[11px] text-[#FAF6EE]/65 mb-1">Your Name *</label>
+                  <label className="block text-[11px] text-[#FAF6EE]/65 mb-1">{T.your_name_label}</label>
                   <input
                     type="text"
                     value={senderName}
@@ -2182,7 +2575,7 @@ export default function App() {
                 <div>
                   <label className="block text-[11px] text-[#FAF6EE]/65 mb-1 flex items-center gap-1">
                     <Calendar className="w-3 h-3 text-[#D4AF37]" />
-                    Monument Date
+                    {T.date_label}
                   </label>
                   <input
                     type="text"
@@ -2198,7 +2591,7 @@ export default function App() {
                 <div>
                   <label className="block text-[11px] text-[#FAF6EE]/65 mb-1 flex items-center gap-1">
                     <Compass className="w-3 h-3 text-[#D4AF37]" />
-                    Star Dedication
+                    {T.star_label}
                   </label>
                   <select
                     value={starAlignment}
@@ -2213,7 +2606,7 @@ export default function App() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[11px] text-[#FAF6EE]/65 mb-1">Cherished Memory</label>
+                  <label className="block text-[11px] text-[#FAF6EE]/65 mb-1">{T.memory_label}</label>
                   <input
                     type="text"
                     value={memoryNote}
@@ -2247,15 +2640,27 @@ export default function App() {
                 </div>
               </div>
 
+              <div className="mb-3">
+                <label className="block text-[11px] text-[#FAF6EE]/65 mb-1">
+                  Reveal date (khaali chhodo to turant khulega)
+                </label>
+                <input
+                  type="date"
+                  value={unlockDate}
+                  onChange={(e) => setUnlockDate(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-[#07080B] border border-[#D4AF37]/25 text-base sm:text-sm text-[#FAF6EE] focus:outline-none focus:border-[#D4AF37]"
+                />
+              </div>
+
               <div className="flex items-center justify-between mb-1.5">
-                <label className="text-[11px] text-[#FAF6EE]/65">Bespoke Tribute Letter *</label>
+                <label className="text-[11px] text-[#FAF6EE]/65">{T.letter_label}</label>
                 <button
                   type="button"
                   onClick={handleComposePoetic}
                   className="inline-flex items-center gap-1 text-[11px] text-[#D4AF37] hover:text-[#FDE68A] cursor-pointer font-medium touch-manipulation"
                 >
                   <Wand2 className="w-3 h-3" />
-                  Compose Haute-Couture Letter
+                  {T.compose_btn}
                 </button>
               </div>
               <textarea
@@ -2269,7 +2674,7 @@ export default function App() {
             <div className="rounded-2xl border border-[#D4AF37]/30 bg-[#0C0D12] p-4 sm:p-6">
               <div className="flex items-center justify-between mb-3">
                 <span className="text-[11px] tracking-[0.22em] text-[#D4AF37] uppercase font-semibold">
-                  Act II • Devotion Tier ($1,000 – $5,500)
+                  {T.act2}
                 </span>
                 <span className="text-xs font-semibold text-[#FDE68A]">{tierInfo.name}</span>
               </div>
@@ -2329,7 +2734,7 @@ export default function App() {
             <div className="rounded-2xl border border-[#D4AF37]/40 bg-[#0C0D12] p-4 sm:p-6">
               <div className="flex items-center justify-between mb-3">
                 <span className="text-[11px] tracking-[0.22em] text-[#D4AF37] uppercase font-semibold">
-                  Act III • Cryptographic Settlement
+                  {T.act3}
                 </span>
                 <ShieldCheck className="w-4 h-4 text-[#D4AF37]" />
               </div>
@@ -2375,7 +2780,7 @@ export default function App() {
                 ) : (
                   <>
                     <CreditCard className="w-4 h-4" />
-                    Settle {formatUsd(clampUsd(amountUsd))} via Cashfree &amp; Unlock Invite
+                    {T.settle} {formatUsd(clampUsd(amountUsd))} {T.settle_tail}
                   </>
                 )}
               </button>
@@ -2561,7 +2966,7 @@ export default function App() {
               }
               className="w-full mb-4 py-2.5 px-4 rounded-xl border border-[#D4AF37]/45 bg-[#12141C] text-[#FDE68A] text-xs font-semibold hover:border-[#D4AF37] transition cursor-pointer touch-manipulation"
             >
-              {copiedVault ? 'Recovery link copied' : 'Copy my vault recovery link'}
+              {copiedVault ? T.recovery_copied : T.copy_recovery}
             </button>
 
             {mintedVault.length === 0 ? (
@@ -2599,6 +3004,7 @@ export default function App() {
                       </a>
                     </div>
 
+                    {item.reply && <p className="text-xs text-emerald-300">Recipient replied: {item.reply}</p>}
                     <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#D4AF37]/15">
                       <button
                         type="button"
@@ -2738,7 +3144,7 @@ export default function App() {
                     </button>
                   </div>
                   <h3 className="text-2xl sm:text-3xl font-serif text-[#FAF6EE] mb-3 [text-shadow:0_2px_12px_rgba(0,0,0,0.98)]">
-                    Merry Christmas, {recipientName || 'Recipient'}
+                    {getOccasion(occasion).greeting}, {recipientName || 'Recipient'}
                   </h3>
                   <p className="text-sm sm:text-base font-serif italic text-[#FAF6EE] leading-relaxed mb-4 [text-shadow:0_2px_12px_rgba(0,0,0,0.98)]">
                     “{message}”
@@ -2838,6 +3244,34 @@ export default function App() {
                 Open Recipient Vault
               </a>
             </div>
+
+                           <div className="mb-3 p-3 rounded-xl border border-[#D4AF37]/25 bg-[#07080B] text-left">
+                  <p className="text-[11px] text-[#FAF6EE]/75 mb-2">
+                    Add a photo (optional). JPG, PNG or WEBP, up to 5 MB.
+                  </p>
+                  {settledData.photo_url ? (
+                    <p className="text-xs text-emerald-300">Photo attached.</p>
+                  ) : (
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      disabled={photoBusy}
+                      onChange={(e) => handleAddPhoto(e.target.files?.[0])}
+                      className="block w-full text-xs text-[#FAF6EE]/80 file:mr-3 file:px-3 file:py-1.5 file:rounded-lg file:border-0 file:bg-[#D4AF37] file:text-[#050507] file:font-semibold cursor-pointer disabled:opacity-60"
+                    />
+                  )}
+                  {photoBusy && <p className="text-xs text-[#FDE68A] mt-2">Uploading photo...</p>}
+                  {photoMsg && <p className="text-xs text-[#FDE68A] mt-2">{photoMsg}</p>}
+                </div>
+
+                <div className="mb-3 p-3 rounded-xl border border-[#D4AF37]/25 bg-[#07080B] text-left">
+                  <p className="text-[11px] text-[#FAF6EE]/75 mb-2">Add a voice note (optional, up to 20 seconds).</p>
+                  <VoiceNoteRecorder
+                    token={settledData.token}
+                    hasAudio={Boolean(settledData.audio_url)}
+                    onSaved={(url) => setSettledData((d) => (d ? { ...d, audio_url: url } : d))}
+                  />
+                </div>
 
             {typeof navigator !== 'undefined' && navigator.share && (
               <button
