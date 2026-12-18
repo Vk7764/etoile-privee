@@ -917,6 +917,17 @@ COMPOSE_V2_SYSTEM = (
     "- Hindi means natural spoken Hindi in Devanagari. Avoid Sanskritised or overly formal words.\n"
     "- Spanish and French must sound like native everyday speech, not translations.\n"
     "- No dramatic metaphors, no exaggeration, no 'my heart', no 'forever' unless the sender used such words.\n\n"
+    "RELATIONSHIP PSYCHOLOGY (follow the matching one):\n"
+    "- Crush / bold confession: the sender may be nervous, hesitant or vulnerable. Do not sound scripted or dramatic. "
+    "Do not write 'I want to be with you' or 'I want us to be together' unless the situation says so. "
+    "Keep it honest and simple, say what they feel, and make clear the other person is free to feel differently.\n"
+    "- Lover / soulmate: calm, specific and warm. Talk about the daily life and the small things the sender mentioned.\n"
+    "- Family / parents: simple, sincere gratitude. Plain words. No grand declarations.\n"
+    "- Ride-or-die best friend: warm and a little playful, but still sincere. Casual tone, short sentences.\n"
+    "- VIP / mentor: respectful, short and clear. Thank the person for a specific thing if the situation gives one.\n\n"
+    "HUMAN TONE:\n"
+    "- Sound like a real person typing a message they care about. Some sentences can be short. Avoid perfect symmetry and poetic rhythm.\n"
+    "- Never use the same sentence structure in all three letters.\n\n"
     "STRUCTURE:\n"
     "- Each letter has 4 to 6 full sentences.\n"
     "- Use the recipient's name at most ONCE in a letter, and never as the first word of the letter. Prefer 'tum' or 'aap' (matching the relationship) instead of the name.\n"
@@ -931,8 +942,8 @@ COMPOSE_V2_SYSTEM = (
 )
 
 COMPOSE_ANGLES = [
-    "Opening with a direct, honest feeling in one line. The letter says what the sender feels now, simply.",
-    "Opening with a small, concrete moment the sender actually mentioned. Keep it brief and gentle, then say what it means now.",
+    "Opening with a direct, honest feeling in one short line. Plain and human, no dramatic words.",
+    "Opening with a small detail the sender actually mentioned. If none was mentioned, open with a simple thought about the relationship instead. Keep it brief and gentle.",
     "Opening calm and reflective. The letter is quiet and sincere, with no hurry, and ends by saying there is no pressure to answer.",
 ]
 
@@ -969,10 +980,21 @@ def _clean_text(text: str, limit: int) -> str:
 
 
 def _v2_user_prompt(p: "ComposeV2Request", locale: str) -> str:
-    situation = _clean_text(p.situation, 1500) or (
-        "Not provided. Write a short, simple letter that only expresses warmth for the occasion and relationship. "
-        "Do not invent any shared memory or story."
-    )
+    raw_situation = _clean_text(p.situation, 1500)
+    if not raw_situation:
+        mode = "BLANK"
+        situation = (
+            "No situation was given. Write letters that express warmth and care for this occasion and relationship only. "
+            "Do not invent any shared memory, place, activity, or story. Keep them simple, human and specific to the feeling."
+        )
+    elif len(raw_situation) < 40:
+        mode = "SHORT"
+        situation = raw_situation + (
+            "\n(The sender gave very little detail. Keep the letter short and simple. Do not invent anything beyond these words.)"
+        )
+    else:
+        mode = "DETAILED"
+        situation = raw_situation
     memory = _clean_text(p.memory_note, 300) or "none"
     nickname = _clean_text(p.nickname, 120) or "none"
     return (
@@ -988,6 +1010,10 @@ def _v2_user_prompt(p: "ComposeV2Request", locale: str) -> str:
         "Letter 2 angle: " + COMPOSE_ANGLES[1] + "\n"
         "Letter 3 angle: " + COMPOSE_ANGLES[2] + "\n"
         "Do not start any letter with the recipient's name. Use the name at most once per letter. "
+        f"Situation mode: {mode}. "
+        "The sender may write with spelling mistakes, short forms, or broken grammar (for example 'collage' for college, 'scl' for school, 'frnd' for friend, 'bcz' for because). "
+        "Understand the real meaning and emotion, write the letter in correct, natural language, and do not copy the typos into the letter. "
+        "Do not treat a spelling variation as a new fact. "
         "Respond with the JSON object only."
     )
 
@@ -1054,31 +1080,86 @@ def _call_gemini(system: str, user: str) -> str:
     return "".join(pt.get("text", "") for pt in parts)
 
 
+# Default fallback list. Env var OPENROUTER_MODELS (comma-separated) se override ho sakti hai.
+# Free models badalte rehte hain, isliye ye list openrouter.ai/models (":free" filter) se check karte rehna.
+OPENROUTER_DEFAULT_MODELS = [
+    "meta-llama/llama-3.3-70b-instruct:free",
+    "google/gemma-3-27b-it:free",
+    "mistralai/mistral-small-3.1-24b-instruct:free",
+    "qwen/qwen-2.5-72b-instruct:free",
+    "deepseek/deepseek-chat-v3-0324:free",
+]
+
+
+def _openrouter_model_list() -> list:
+    raw = os.getenv("OPENROUTER_MODELS", "").strip()
+    if raw:
+        models = [m.strip() for m in raw.split(",") if m.strip()]
+    else:
+        single = os.getenv("OPENROUTER_MODEL", "").strip()
+        models = [single] if single else []
+        models += OPENROUTER_DEFAULT_MODELS
+    # Duplicate hata do, order same rakho
+    seen, out = set(), []
+    for m in models:
+        if m not in seen:
+            seen.add(m)
+            out.append(m)
+    return out
+
+
 def _call_openrouter(system: str, user: str) -> str:
     key = os.getenv("OPENROUTER_API_KEY", "").strip()
     if not key:
         raise RuntimeError("OPENROUTER_API_KEY missing")
+
+    models = _openrouter_model_list()
+    if not models:
+        raise RuntimeError("no OpenRouter models configured")
+
+    headers = {
+        "Authorization": f"Bearer {key}",
+        "HTTP-Referer": "https://www.etoileprivee.in",
+        "X-Title": "Etoile Privee",
+    }
+    failures = []
     # Free models par response_format unsupported ho sakta hai, isliye nahi bhejte.
     # JSON prompt mein maanga gaya hai aur _validate_letters extra text ko handle karta hai.
-    data = _http_json(
-        "https://openrouter.ai/api/v1/chat/completions",
-        {
-            "model": os.getenv("OPENROUTER_MODEL", "meta-llama/llama-3.3-70b-instruct:free").strip(),
-            "temperature": 0.9,
-            "max_tokens": 1800,
-            "messages": [
-                {"role": "system", "content": system},
-                {"role": "user", "content": user},
-            ],
-        },
-        {
-            "Authorization": f"Bearer {key}",
-            "HTTP-Referer": "https://www.etoileprivee.in",
-            "X-Title": "Etoile Privee",
-        },
-    )
-    return data["choices"][0]["message"]["content"]
+    for model in models:
+        try:
+            data = _http_json(
+                "https://openrouter.ai/api/v1/chat/completions",
+                {
+                    "model": model,
+                    "temperature": 0.9,
+                    "max_tokens": 1800,
+                    "messages": [
+                        {"role": "system", "content": system},
+                        {"role": "user", "content": user},
+                    ],
+                },
+                headers,
+            )
+            content = (data.get("choices") or [{}])[0].get("message", {}).get("content")
+            if not content:
+                raise ValueError("empty content")
+            print(f"[compose] openrouter model={model} OK", flush=True)
+            return content
+        except urllib.error.HTTPError as exc:
+            try:
+                snip = exc.read().decode("utf-8", errors="ignore")[:120].replace("\n", " ")
+            except Exception:
+                snip = ""
+            print(f"[compose] openrouter model={model} FAIL HTTP {exc.code} {snip}", flush=True)
+            failures.append(f"{model}:HTTP{exc.code}")
+            # 404 (model gone), 429 (rate limit), 5xx: agla model try karo
+            continue
+        except Exception as exc:
+            print(f"[compose] openrouter model={model} FAIL {type(exc).__name__}: {str(exc)[:120]}", flush=True)
+            failures.append(f"{model}:{type(exc).__name__}")
+            continue
 
+    raise RuntimeError(f"all OpenRouter models failed: {failures}")
 
 COMPOSE_PROVIDER_CHAIN = [
     ("groq", _call_groq),
@@ -1097,6 +1178,8 @@ _INVENTED_WORDS = [
 _BANNED_STYLE_RE = re.compile(
     r"kamra roshan|dil se pasand|zinda ho|saathi banne|mera nazara|tumhara har pal|"
     r"mere andar ki|bina kisi dabav|har pal|hamesha ke liye|my heart|forever|"
+    r"tumhari marzi|tum yeh jaano|mera nazar|mere liye tumhari|sachi baat tumse|"
+    r"tumhare upar koi pressure|poori azaadi|"
     r"kamra roshan|roshan kar|sukoon milta",
     re.I,
 )
@@ -1117,12 +1200,41 @@ def _name_violation(text: str, name: str) -> bool:
     return False
 
 
+# Ek concept ke saare common spellings/short forms ek hi group mein
+_CONCEPT_VARIANTS = {
+    "college": ["college", "collage", "clg", "colg", "coll"],
+    "school": ["school", "scool", "skool", "scl", "schl"],
+    "tea": ["tea", "chai", "chay", "chaai"],
+    "coffee": ["coffee", "cofee", "kofi"],
+    "cafe": ["cafe", "café", "cafee", "cafétéria"],
+    "corridor": ["corridor", "corridore", "gallery"],
+    "bench": ["bench", "benches"],
+    "exam": ["exam", "exams", "test"],
+    "library": ["library", "libary", "library"],
+    "canteen": ["canteen", "canten"],
+    "park": ["park"],
+    "beach": ["beach", "beech"],
+    "movie": ["movie", "movies", "film", "cinema"],
+    "restaurant": ["restaurant", "restaurent", "restro"],
+    "classroom": ["classroom", "class room", "class"],
+}
+
+
+def _normalize_text(s: str) -> str:
+    s = (s or "").lower()
+    s = re.sub(r"[!?.,;:]{2,}", ".", s)
+    s = re.sub(r"\s+", " ", s)
+    return s.strip()
+
+
 def _invented_detail(text: str, situation: str) -> str:
-    low_t = text.lower()
-    low_s = (situation or "").lower()
-    for w in _INVENTED_WORDS:
-        if re.search(rf"\b{re.escape(w)}\b", low_t) and not re.search(rf"\b{re.escape(w)}\b", low_s):
-            return w
+    low_t = _normalize_text(text)
+    low_s = _normalize_text(situation)
+    for concept, variants in _CONCEPT_VARIANTS.items():
+        in_letter = any(re.search(rf"\b{re.escape(v)}\b", low_t) for v in variants)
+        in_situation = any(re.search(rf"\b{re.escape(v)}\b", low_s) for v in variants)
+        if in_letter and not in_situation:
+            return concept
     return ""
 
 
@@ -1178,12 +1290,25 @@ def _validate_letters(raw: str, locale: str, want: int = 3, name_hint: str = "",
         out.append(t)
     if reasons:
         print(f"[compose] rejected letters: {reasons}", flush=True)
-    if len(out) < want:
-        raise ValueError(f"only {len(out)} valid of {len(obj)} returned letters")
+    if not out:
+        raise ValueError(f"no valid letters out of {len(obj)}")
+    # Kam letters ko drop nahi karte. Caller repair/top-up karega.
     return out[:want]
 
 
 def _compose_v2_ai(p: "ComposeV2Request"):
+    letters, provider = _compose_v2_ai_core(p)
+    if not letters:
+        return None, None
+    if len(letters) < 3:
+        extra = _repair_letters(p, provider, need=3 - len(letters), existing=letters)
+        letters = letters + extra
+    if len(letters) < 3:
+        letters = letters + _local_top_up(p, 3 - len(letters), existing=letters)
+    return letters[:3], provider
+
+
+def _compose_v2_ai_core(p: "ComposeV2Request"):
     locale = _clean_locale(p.locale)
     user = _v2_user_prompt(p, locale)
     started = _time.monotonic()
@@ -1218,6 +1343,46 @@ def _compose_v2_ai(p: "ComposeV2Request"):
             errors.append(f"{name}:{type(exc).__name__}:{str(exc)[:120]}")
     print(f"[compose] AI unavailable, using fallback. errors={errors}", flush=True)
     return None, None
+
+
+def _repair_letters(p: "ComposeV2Request", provider: str, need: int, existing: list) -> list:
+    """Ek chhota repair call: sirf kami wale letters maango, existing ko repeat na karein."""
+    locale = _clean_locale(p.locale)
+    fn = dict(COMPOSE_PROVIDER_CHAIN).get(provider)
+    if not fn:
+        return []
+    user = _v2_user_prompt(p, locale)
+    user += (
+        f"\n\nWrite exactly {need} letter(s). Do not repeat or paraphrase these already written letters:\n"
+        + "\n---\n".join(e[:300] for e in existing)
+        + "\nUse a different opening and a different angle from the existing letters."
+    )
+    user = user.replace('"letters": ["...", "...", "..."]', f'"letters": [{", ".join(["\"...\""] * need)}]')
+    try:
+        raw = fn(COMPOSE_V2_SYSTEM, user)
+        more = _validate_letters(
+            raw, locale, want=need,
+            name_hint=_clean_text(p.recipient_name, 120),
+            situation_hint=_clean_text(p.situation, 1500),
+        )
+        print(f"[compose] repair provider={provider} got={len(more)} need={need}", flush=True)
+        return more
+    except Exception as exc:
+        print(f"[compose] repair failed provider={provider} err={type(exc).__name__}:{str(exc)[:120]}", flush=True)
+        return []
+
+
+def _local_top_up(p: "ComposeV2Request", need: int, existing: list) -> list:
+    """Last resort: local pool se letter. Ye generic hota hai, isliye log mein mark hota hai."""
+    base = FALLBACK_POOL.get("en", {})
+    pool = list(base.get(p.relationship) or base.get("Lover / Soulmate") or [])
+    random.shuffle(pool)
+    out = []
+    for item in pool:
+        if item not in existing and len(out) < need:
+            out.append(item)
+    print(f"[compose] top-up from local pool need={need} added={len(out)}", flush=True)
+    return out
 
 
 def _compose_v2_fallback(p: "ComposeV2Request") -> list:

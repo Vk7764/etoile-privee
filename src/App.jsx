@@ -1594,6 +1594,8 @@ export default function App() {
       setComposeOptions(d.messages);
       if (d.source === 'fallback') {
         setComposeMsg(COMPOSE_NOTICE[lang] || COMPOSE_NOTICE.en);
+      } else if (d.source === 'ai' && d.messages.length < 3) {
+        setComposeMsg(`${d.messages.length} letters ready hain. Naye letters ke liye dobara koshish karein.`);
       }
     } catch (err) {
       setComposeMsg(err.message || 'Could not create letters.');
@@ -1622,7 +1624,7 @@ export default function App() {
         }),
       });
       const d = await res.json().catch(() => ({}));
-      if (!res.ok || !Array.isArray(d.messages) || !d.messages.length) {
+      if (!res.ok || !Array.isArray(d.messages) || d.messages.length < 1) {
         throw new Error(d.detail || 'Could not create letters. Please try again.');
       }
       setComposeOptions(d.messages);
