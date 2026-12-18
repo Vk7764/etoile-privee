@@ -72,6 +72,30 @@ function getOwnerKey() {
   }
 }
 
+const COMPOSE_PLACEHOLDER = {
+  en: 'Tell us what is happening. What do you want to say, what feels hard to put into words, or is there a memory we should include?',
+  hi: 'बताइए क्या चल रहा है, आप क्या कहना चाहते हैं, कोई उलझन है, या कोई ख़ास याद जो इसमें होनी चाहिए?',
+  'hi-Latn': 'Batayein kya chal raha hai, aap kya kehna chahte hain, koi uljhan hai, ya koi khaas yaad jo shamil honi chahiye?',
+  es: 'Cuéntanos qué está pasando, qué quieres decir, qué te cuesta expresar, o si hay un recuerdo que debamos incluir.',
+  fr: 'Dites-nous ce qui se passe, ce que vous voulez dire, ce qui est difficile à exprimer, ou un souvenir à inclure.',
+};
+
+const COMPOSE_LABEL = {
+  en: 'Your situation (optional, but it makes the letter far more personal)',
+  hi: 'आपकी स्थिति (वैकल्पिक, पर इससे पत्र और गहरा बनेगा)',
+  'hi-Latn': 'Aapki situation (optional, par isse letter aur gehra banega)',
+  es: 'Tu situación (opcional, pero hace la carta mucho más personal)',
+  fr: 'Votre situation (facultatif, mais la lettre sera bien plus personnelle)',
+};
+
+const COMPOSE_NOTICE = {
+  en: 'AI letters are busy right now, so these ready letters are shown. Try again in a minute for fresh ones.',
+  hi: 'AI letters abhi busy hain, isliye ye ready letters dikh rahe hain (ye English mein hain). Naye letters ke liye ek minute baad phir koshish karein.',
+  'hi-Latn': 'AI letters abhi busy hain, isliye ye ready letters dikh rahe hain (ye English mein hain). Naye letters ke liye ek minute baad phir koshish karein.',
+  es: 'Las cartas con IA están ocupadas ahora, así que se muestran cartas listas (en inglés). Inténtalo de nuevo en un minuto.',
+  fr: 'Les lettres IA sont occupées pour le moment, voici donc des lettres prêtes (en anglais). Réessayez dans une minute.',
+};
+
 const ARCHETYPES = [
   { id: 'Lover / Soulmate', label: 'Lover / Soulmate', subtitle: 'Eternal romantic devotion' },
   { id: 'Crush (Bold Confession)', label: 'Crush (Bold Confession)', subtitle: 'High-stakes revelation' },
@@ -1159,6 +1183,11 @@ export default function App() {
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedVault, setCopiedVault] = useState(false);
   const [recipientReply, setRecipientReply] = useState('');
+  const [composeOptions, setComposeOptions] = useState([]);
+  const [composeBusy, setComposeBusy] = useState(false);
+  const [composeMsg, setComposeMsg] = useState('');
+  const [situation, setSituation] = useState('');
+  const [composeSource, setComposeSource] = useState('');
   const [replyError, setReplyError] = useState('');
   const [unlockDate, setUnlockDate] = useState('');
   const [photoBusy, setPhotoBusy] = useState(false);
@@ -1521,7 +1550,105 @@ export default function App() {
     setTributeIdx(0);
   };
 
-  const handleComposePoetic = () => {
+  const handleComposePoetic = async () => {
+    setComposeBusy(true);
+    setComposeMsg('');
+    setComposeOptions([]);
+    try {
+      const res = await fetch(`${API_URL}/api/compose`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          occasion,
+          relationship,
+          recipient_name: recipientName.trim(),
+          sender_name: senderName.trim(),
+          nickname: nickname.trim(),
+          memory_note: memoryNote.trim(),
+          situation: situation.trim(),
+          locale: lang,
+          count: 3,
+        }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || !Array.isArray(d.messages) || !d.messages.length) {
+        throw new Error(d.detail || 'Letters abhi nahi ban paaye. Dobara koshish karein.');
+      }
+      setComposeSource(d.source === 'ai' ? 'ai' : 'fallback');
+      setComposeOptions(d.messages);
+      if (d.source === 'fallback') {
+        setComposeMsg(COMPOSE_NOTICE[lang] || COMPOSE_NOTICE.en);
+      }
+    } catch (err) {
+      setComposeMsg(err.message || 'Could not create letters.');
+    } finally {
+      setComposeBusy(false);
+    }
+  };
+
+  const handleComposePoeticLegacy = async () => {
+    setComposeBusy(true);
+    setComposeMsg('');
+    setComposeOptions([]);
+    try {
+      const res = await fetch(`${API_URL}/api/compose`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          occasion,
+          relationship,
+          recipient_name: recipientName.trim(),
+          sender_name: senderName.trim(),
+          nickname: nickname.trim(),
+          memory_note: memoryNote.trim(),
+          locale: lang,
+          count: 3,
+        }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || !Array.isArray(d.messages) || !d.messages.length) {
+        throw new Error(d.detail || 'Could not create letters. Please try again.');
+      }
+      setComposeOptions(d.messages);
+      if (d.source === 'fallback') {
+        setComposeMsg('AI letters abhi available nahi hain, isliye ye ready letters dikh rahe hain.');
+      }
+    } catch (err) {
+      setComposeMsg(err.message || 'Could not create letters.');
+    } finally {
+      setComposeBusy(false);
+    }
+  };
+
+  const chooseComposeOption = (text) => {
+    if (composeSource === 'ai') {
+      // AI letter mein memory pehle se bunti hai, isliye suffix nahi lagana
+      setMessage(text);
+      setComposeOptions([]);
+      return;
+    }
+    const cleanNick = nickname.trim();
+    const cleanMem = memoryNote.trim();
+    const prefix = cleanNick ? `${cleanNick} — ` : '';
+    const suffix = cleanMem
+      ? ` ${MEMORY_PREFIX[lang] || MEMORY_PREFIX.en} ${cleanMem.charAt(0).toLowerCase() + cleanMem.slice(1)}.`
+      : '';
+    setMessage(`${prefix}${text}${suffix}`);
+    setComposeOptions([]);
+  };
+
+  const chooseComposeOptionLegacy = (text) => {
+    const cleanNick = nickname.trim();
+    const cleanMem = memoryNote.trim();
+    const prefix = cleanNick ? `${cleanNick} — ` : '';
+    const suffix = cleanMem
+      ? ` ${MEMORY_PREFIX[lang] || MEMORY_PREFIX.en} ${cleanMem.charAt(0).toLowerCase() + cleanMem.slice(1)}.`
+      : '';
+    setMessage(`${prefix}${text}${suffix}`);
+    setComposeOptions([]);
+  };
+
+  const handleComposePoeticOld = () => {
     const list = getTributeMessages(occasion, relationship, lang) || POETIC_TRIBUTES[relationship] || POETIC_TRIBUTES['Lover / Soulmate'];
     const nextIdx = (tributeIdx + 1) % list.length;
     setTributeIdx(nextIdx);
@@ -2652,17 +2779,49 @@ export default function App() {
                 />
               </div>
 
+              <div className="mb-3">
+                <label className="block text-[11px] text-[#FAF6EE]/65 mb-1">
+                  {COMPOSE_LABEL[lang] || COMPOSE_LABEL.en}
+                </label>
+                <textarea
+                  rows={3}
+                  maxLength={500}
+                  value={situation}
+                  onChange={(e) => setSituation(e.target.value)}
+                  placeholder={COMPOSE_PLACEHOLDER[lang] || COMPOSE_PLACEHOLDER.en}
+                  className="w-full px-3 py-2 rounded-xl bg-[#07080B] border border-[#D4AF37]/25 text-base sm:text-sm text-[#FAF6EE] focus:outline-none focus:border-[#D4AF37] leading-relaxed"
+                />
+                <p className="text-[10px] text-right text-[#FAF6EE]/45">{situation.length}/500</p>
+              </div>
+
               <div className="flex items-center justify-between mb-1.5">
                 <label className="text-[11px] text-[#FAF6EE]/65">{T.letter_label}</label>
                 <button
                   type="button"
                   onClick={handleComposePoetic}
-                  className="inline-flex items-center gap-1 text-[11px] text-[#D4AF37] hover:text-[#FDE68A] cursor-pointer font-medium touch-manipulation"
+                  disabled={composeBusy}
+                  className="inline-flex items-center gap-1 text-[11px] text-[#D4AF37] hover:text-[#FDE68A] cursor-pointer font-medium touch-manipulation disabled:opacity-60"
                 >
                   <Wand2 className="w-3 h-3" />
                   {T.compose_btn}
                 </button>
               </div>
+              {(composeBusy || composeOptions.length > 0 || composeMsg) && (
+                <div className="mb-3 p-3 rounded-xl border border-[#D4AF37]/30 bg-[#07080B] space-y-2">
+                  {composeBusy && <p className="text-xs text-[#FDE68A]">Aapke liye letters likhe ja rahe hain...</p>}
+                  {composeMsg && <p className="text-[11px] text-[#FAF6EE]/70">{composeMsg}</p>}
+                  {composeOptions.map((opt, i) => (
+                    <button
+                      key={i}
+                      type="button"
+                      onClick={() => chooseComposeOption(opt)}
+                      className="w-full text-left p-3 rounded-lg border border-[#D4AF37]/25 bg-[#0C0D12] text-xs text-[#FAF6EE]/90 leading-relaxed hover:border-[#D4AF37] cursor-pointer"
+                    >
+                      {opt}
+                    </button>
+                  ))}
+                </div>
+              )}
               <textarea
                 rows={4}
                 value={message}
