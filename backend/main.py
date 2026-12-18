@@ -24,6 +24,7 @@ from fastapi.responses import JSONResponse, HTMLResponse
 from pydantic import BaseModel, Field
 import random
 import re
+from compose_pool import POOL as COMPOSE_POOL
 
 load_dotenv()
 
@@ -1373,21 +1374,34 @@ def _repair_letters(p: "ComposeV2Request", provider: str, need: int, existing: l
 
 
 def _local_top_up(p: "ComposeV2Request", need: int, existing: list) -> list:
-    """Last resort: local pool se letter. Ye generic hota hai, isliye log mein mark hota hai."""
-    base = FALLBACK_POOL.get("en", {})
-    pool = list(base.get(p.relationship) or base.get("Lover / Soulmate") or [])
+    """Last resort: curated pool se letter. Existing letters se duplicate nahi hoga."""
+    locale = _clean_locale(p.locale)
+    pool = _pool_for(locale, p.occasion or "christmas", p.relationship)
     random.shuffle(pool)
     out = []
     for item in pool:
-        if item not in existing and len(out) < need:
+        if item not in existing and item not in out and len(out) < need:
             out.append(item)
-    print(f"[compose] top-up from local pool need={need} added={len(out)}", flush=True)
+    print(f"[compose] top-up from curated pool need={need} added={len(out)}", flush=True)
     return out
 
 
+def _pool_for(locale: str, occasion: str, relationship: str) -> list:
+    # Pehle exact locale+occasion+relationship, phir English same occasion, phir English christmas
+    loc_pool = COMPOSE_POOL.get(locale) or {}
+    for loc in (locale, "en"):
+        occ_pool = COMPOSE_POOL.get(loc, {}).get(occasion) or {}
+        if occ_pool.get(relationship):
+            return list(occ_pool[relationship])
+    if occasion != "christmas":
+        # Non-Christmas occasion ke liye Christmas message kabhi nahi dena
+        return []
+    return list(COMPOSE_POOL.get("en", {}).get("christmas", {}).get(relationship, []))
+
+
 def _compose_v2_fallback(p: "ComposeV2Request") -> list:
-    base = globals().get("FALLBACK_POOL", {}).get("en", {})
-    pool = base.get(p.relationship) or base.get("Lover / Soulmate") or []
+    locale = _clean_locale(p.locale)
+    pool = _pool_for(locale, p.occasion or "christmas", p.relationship)
     if not pool:
         raise HTTPException(status_code=503, detail="Letters are unavailable right now. Please try again.")
     return random.sample(pool, k=min(3, len(pool)))
