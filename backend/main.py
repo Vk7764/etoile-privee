@@ -978,7 +978,7 @@ def _call_groq(system: str, user: str) -> str:
     data = _http_json(
         "https://api.groq.com/openai/v1/chat/completions",
         {
-            "model": os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile").strip(),
+            "model": os.getenv("GROQ_MODEL", "openai/gpt-oss-20b").strip(),
             "temperature": 0.9,
             "max_tokens": 1800,
             "response_format": {"type": "json_object"},
@@ -989,14 +989,17 @@ def _call_groq(system: str, user: str) -> str:
         },
         {"Authorization": f"Bearer {key}"},
     )
-    return data["choices"][0]["message"]["content"]
+    content = (data.get("choices") or [{}])[0].get("message", {}).get("content")
+    if not content:
+        raise ValueError("empty content from provider")
+    return content
 
 
 def _call_gemini(system: str, user: str) -> str:
     key = os.getenv("GEMINI_API_KEY", "").strip()
     if not key:
         raise RuntimeError("GEMINI_API_KEY missing")
-    model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
+    model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
     data = _http_json(
         f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
         {
@@ -1014,23 +1017,28 @@ def _call_gemini(system: str, user: str) -> str:
     return "".join(pt.get("text", "") for pt in parts)
 
 
-def _call_mistral(system: str, user: str) -> str:
-    key = os.getenv("MISTRAL_API_KEY", "").strip()
+def _call_openrouter(system: str, user: str) -> str:
+    key = os.getenv("OPENROUTER_API_KEY", "").strip()
     if not key:
-        raise RuntimeError("MISTRAL_API_KEY missing")
+        raise RuntimeError("OPENROUTER_API_KEY missing")
+    # Free models par response_format unsupported ho sakta hai, isliye nahi bhejte.
+    # JSON prompt mein maanga gaya hai aur _validate_letters extra text ko handle karta hai.
     data = _http_json(
-        "https://api.mistral.ai/v1/chat/completions",
+        "https://openrouter.ai/api/v1/chat/completions",
         {
-            "model": os.getenv("MISTRAL_MODEL", "mistral-small-latest").strip(),
+            "model": os.getenv("OPENROUTER_MODEL", "meta-llama/llama-3.3-70b-instruct:free").strip(),
             "temperature": 0.9,
             "max_tokens": 1800,
-            "response_format": {"type": "json_object"},
             "messages": [
                 {"role": "system", "content": system},
                 {"role": "user", "content": user},
             ],
         },
-        {"Authorization": f"Bearer {key}"},
+        {
+            "Authorization": f"Bearer {key}",
+            "HTTP-Referer": "https://www.etoileprivee.in",
+            "X-Title": "Etoile Privee",
+        },
     )
     return data["choices"][0]["message"]["content"]
 
@@ -1038,7 +1046,7 @@ def _call_mistral(system: str, user: str) -> str:
 COMPOSE_PROVIDER_CHAIN = [
     ("groq", _call_groq),
     ("gemini", _call_gemini),
-    ("mistral", _call_mistral),
+    ("openrouter", _call_openrouter),
 ]
 
 
