@@ -1308,6 +1308,11 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    // Render free tier cold start ke liye: page khulte hi backend ko jagao
+    fetch(`${API_URL}/api/ping`).catch(() => {});
+  }, []);
+
+  useEffect(() => {
     fetch(`${API_URL}/api/config`)
       .then((res) => (res.ok ? res.json() : null))
       .then((cfg) => {
@@ -1741,6 +1746,7 @@ export default function App() {
   );
 
   const handleCashfreeCheckout = async (isLiveTest = false) => {
+    const clientRequestId = (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`).replace(/-/g, '').slice(0, 40);
     setPaymentError('');
     const enforcedUsd = clampUsd(amountUsd);
     setAmountUsd(enforcedUsd);
@@ -1757,6 +1763,8 @@ export default function App() {
     }
 
     try {
+      // Cold start ke liye ek warm-up ping pehle
+      await fetch(`${API_URL}/api/ping`).catch(() => {});
       const orderRes = await fetch(`${API_URL}/api/tributes/create-order`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1777,10 +1785,14 @@ export default function App() {
           locale: lang,
           unlock_at: unlockDate,
           owner_key: getOwnerKey(),
+          client_request_id: clientRequestId,
         }),
       });
 
       const orderData = await orderRes.json();
+      if (orderRes.status === 409) {
+        throw new Error(orderData.detail || 'Ek payment already chal rahi hai. Thoda ruk kar refresh karein.');
+      }
       if (!orderRes.ok) {
         throw new Error(orderData.detail || 'Could not initialize Cashfree payment order.');
       }
@@ -1799,6 +1811,12 @@ export default function App() {
       });
 
       if (result && result.error) {
+        // Order ko FAILED mark karne ke liye backend ko batao (best effort)
+        fetch(`${API_URL}/api/tributes/${encodeURIComponent(orderData.token)}/mark-failed`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ key: getOwnerKey() }),
+        }).catch(() => {});
         throw new Error(result.error.message || 'Cashfree payment cancelled or failed.');
       }
 
@@ -2998,6 +3016,7 @@ export default function App() {
               )}
 
               <p className="text-[11px] text-center text-[#FAF6EE]/55 mt-2.5">
+                Payment Indian Rupees (INR) mein hoga, approx. ₹{Math.round(clampUsd(amountUsd) * 85).toLocaleString('en-IN')} (live rate par thoda fark ho sakta hai).{' '}
                 Bespoke invitation, recipient vault link, QR 24K PNG &amp; Story Card unlock upon capture.
               </p>
             </div>

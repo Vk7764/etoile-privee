@@ -159,6 +159,14 @@ CREATE TABLE IF NOT EXISTS tributes (
 """
 
 
+IDEMPOTENCY_TABLE_SQL = """
+CREATE TABLE IF NOT EXISTS order_requests (
+    client_request_id TEXT PRIMARY KEY,
+    token TEXT NOT NULL,
+    created_at TEXT NOT NULL
+)
+"""
+
 REPLIES_TABLE_SQL = """
 CREATE TABLE IF NOT EXISTS tribute_replies (
     token TEXT PRIMARY KEY,
@@ -187,6 +195,7 @@ def init_db():
             db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS photo_url TEXT")
             db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS audio_url TEXT")
             db_execute(conn, REPLIES_TABLE_SQL)
+            db_execute(conn, IDEMPOTENCY_TABLE_SQL)
         return
 
     with db_session() as conn:
@@ -258,6 +267,7 @@ def init_db():
             ("audio_url", "TEXT"),
         ]
         conn.execute(REPLIES_TABLE_SQL)
+        conn.execute(IDEMPOTENCY_TABLE_SQL)
         for col_name, col_def in migrations:
             if col_name not in existing_cols:
                 conn.execute(f"ALTER TABLE tributes ADD COLUMN {col_name} {col_def}")
@@ -291,6 +301,7 @@ class CreateOrderRequest(BaseModel):
     is_live_test: bool = False
     owner_key: Optional[str] = Field(default="", max_length=120)
     occasion: Optional[str] = Field(default="christmas", max_length=40)
+    client_request_id: Optional[str] = Field(default="", max_length=64)
     locale: Optional[str] = Field(default="en", max_length=12)
     unlock_at: Optional[str] = Field(default="", max_length=10)
 
@@ -391,7 +402,11 @@ def health_check():
 
 
 @app.get("/api/health/db")
-def db_health_check():
+def db_health_check(request: Request):
+    admin = os.getenv("ADMIN_TOKEN", "").strip()
+    supplied = request.headers.get("x-admin-token", "").strip()
+    if not admin or not hmac.compare_digest(supplied, admin):
+        raise HTTPException(status_code=404, detail="Not found.")
     try:
         with db_session() as conn:
             row = db_fetchone(conn, "SELECT COUNT(*) AS n FROM tributes")
@@ -402,7 +417,19 @@ def db_health_check():
             "tribute_rows": count,
         }
     except Exception as exc:
-        return JSONResponse(status_code=503, content={"ok": False, "error": str(exc)[:300]})
+        print(f"[health] db check failed: {type(exc).__name__}", flush=True)
+        return JSONResponse(status_code=503, content={"ok": False})
+
+
+@app.get("/api/ping")
+def ping():
+    # Sirf keep-alive. DB ko warm rakhta hai, koi data nahi deta.
+    try:
+        with db_session() as conn:
+            db_fetchone(conn, "SELECT 1 AS ok")
+        return {"ok": True}
+    except Exception:
+        return JSONResponse(status_code=503, content={"ok": False})
 
 
 @app.get("/api/config")
@@ -418,6 +445,29 @@ def get_gateway_config():
 @app.post("/api/tributes/create-order")
 def create_tribute_order(payload: CreateOrderRequest):
     _clean_unlock(payload.unlock_at)
+
+    req_id = (payload.client_request_id or "").strip()
+    if req_id:
+        with db_session() as conn:
+            prev = db_fetchone(
+                conn,
+                "SELECT token FROM order_requests WHERE client_request_id = ?",
+                (req_id,),
+            )
+            if prev:
+                existing = db_fetchone(
+                    conn,
+                    "SELECT token, serial_id, razorpay_order_id, status, amount_subunits, currency FROM tributes WHERE token = ?",
+                    (prev["token"],),
+                )
+                if existing and existing["status"] == "PENDING":
+                    # Pehla order abhi pending hai: usi ka session dobara na banaye, client ko 409 de
+                    raise HTTPException(
+                        status_code=409,
+                        detail="A payment for this request is already in progress. Please wait a moment or refresh.",
+                    )
+                if existing and existing["status"] == "VERIFIED":
+                    raise HTTPException(status_code=409, detail="This monument is already paid.")
 
     if not payload.is_live_test and payload.amount_usd < 1000:
         raise HTTPException(status_code=400, detail="Minimum monument commission is $1,000 USD.")
@@ -523,6 +573,12 @@ def create_tribute_order(payload: CreateOrderRequest):
                 "UPDATE tributes SET occasion = ? WHERE token = ?",
                 (_clean_occasion(payload.occasion), token),
             )
+            if req_id:
+                db_execute(
+                    conn,
+                    "INSERT INTO order_requests (client_request_id, token, created_at) VALUES (?, ?, ?)",
+                    (req_id, token, datetime.now(timezone.utc).isoformat()),
+                )
         with db_session() as conn:
             db_execute(
                 conn,
@@ -566,12 +622,19 @@ def verify_tribute_payment(payload: VerifyPaymentRequest):
                 "serial_id": row["serial_id"],
                 "is_live_test": (row["amount_subunits"] == 100 and row["currency"] == "INR"),
             }
+        if row["status"] == "FAILED":
+            raise HTTPException(status_code=400, detail="This payment attempt failed. Please create a new order.")
 
         cf_order = cashfree_api_request("GET", f"/orders/{cf_order_id}")
-        if cf_order.get("order_status") != "PAID":
+        cf_status = cf_order.get("order_status")
+        if cf_status in ("EXPIRED", "TERMINATED", "CANCELLED"):
+            db_execute(conn, "UPDATE tributes SET status = 'FAILED' WHERE token = ? AND status = 'PENDING'", (payload.token,))
+            raise HTTPException(status_code=400, detail=f"Payment was not completed ({cf_status}). Please try again.")
+        if cf_status != "PAID":
+            # Abhi pending hai: row PENDING hi rahegi, frontend retry karega
             raise HTTPException(
                 status_code=400,
-                detail=f"Cashfree order status is '{cf_order.get('order_status')}', not PAID.",
+                detail=f"Cashfree order status is '{cf_status}', not PAID.",
             )
         payment_ref = str(cf_order.get("cf_order_id") or cf_order_id)
         is_live_test = (row["amount_subunits"] == 100 and row["currency"] == "INR")
@@ -1568,12 +1631,18 @@ OCCASION_GREETINGS = {
 def share_preview(token: str):
     import html as _html
 
-    with db_session() as conn:
-        row = db_fetchone(
-            conn,
-            "SELECT recipient_name, sender_name, occasion, locale, status FROM tributes WHERE token = ?",
-            (token,),
-        )
+    row = None
+    try:
+        with db_session() as conn:
+            row = db_fetchone(
+                conn,
+                "SELECT recipient_name, sender_name, occasion, locale, status FROM tributes WHERE token = ?",
+                (token,),
+            )
+    except Exception as exc:
+        # DB slow ya down: crawler ko generic preview do, error nahi
+        print(f"[share] db lookup failed: {type(exc).__name__}", flush=True)
+        row = None
 
     site = FRONTEND_URL.rstrip("/")
     page_url = f"{site}/?tribute={token}"
@@ -1622,7 +1691,7 @@ def share_preview(token: str):
 <body></body>
 </html>"""
 
-    return HTMLResponse(content=body, headers={"Cache-Control": "public, max-age=300"})
+    return HTMLResponse(content=body, headers={"Cache-Control": "public, max-age=120"})
 
 
 class PhotoSignRequest(BaseModel):
@@ -1734,6 +1803,18 @@ def audio_save(token: str, payload: PhotoSaveRequest):
     return {"ok": True}
 
 
+@app.post("/api/tributes/{token}/mark-failed")
+def mark_failed(token: str, payload: PhotoSignRequest):
+    with db_session() as conn:
+        row = db_fetchone(conn, "SELECT status, owner_hash FROM tributes WHERE token = ?", (token,))
+        if not row or row["status"] != "PENDING":
+            return {"ok": True}
+        if row["owner_hash"] and row["owner_hash"] != _owner_hash(payload.key):
+            raise HTTPException(status_code=403, detail="Not allowed.")
+        db_execute(conn, "UPDATE tributes SET status = 'FAILED' WHERE token = ? AND status = 'PENDING'", (token,))
+    return {"ok": True}
+
+
 @app.post("/api/webhooks/cashfree")
 async def cashfree_webhook(request: Request):
     data = await request.json()
@@ -1742,6 +1823,15 @@ async def cashfree_webhook(request: Request):
     order_id = order_data.get("order_id")
     payment_status = payment_data.get("payment_status")
     cf_payment_id = str(payment_data.get("cf_payment_id") or order_id or "")
+
+    if order_id and payment_status in ("FAILED", "USER_DROPPED"):
+        with db_session() as conn:
+            db_execute(
+                conn,
+                "UPDATE tributes SET status = 'FAILED' WHERE razorpay_order_id = ? AND status = 'PENDING'",
+                (order_id,),
+            )
+        return {"received": True}
 
     if order_id and payment_status == "SUCCESS":
         try:
