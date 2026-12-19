@@ -1740,6 +1740,8 @@ def photo_sign(token: str, payload: PhotoSignRequest):
         "folder": "etoile",
         "public_id": token,
         "moderation": moderation,
+        # Recipient ko delivery ke waqt optimized URL milega (EXIF bhi strip hota hai)
+        "delivery_transform": "f_auto,q_auto,w_1200,c_limit",
     }
 
 
@@ -1752,8 +1754,11 @@ def photo_save(token: str, payload: PhotoSaveRequest):
 
     _load_owned_verified(token, payload.key)
 
+    optimized = payload.url.replace(
+        f"/image/upload/", "/image/upload/f_auto,q_auto,w_1200,c_limit/", 1
+    )
     with db_session() as conn:
-        db_execute(conn, "UPDATE tributes SET photo_url = ? WHERE token = ?", (payload.url, token))
+        db_execute(conn, "UPDATE tributes SET photo_url = ? WHERE token = ?", (optimized, token))
     return {"ok": True}
 
 
@@ -1813,6 +1818,32 @@ def mark_failed(token: str, payload: PhotoSignRequest):
             raise HTTPException(status_code=403, detail="Not allowed.")
         db_execute(conn, "UPDATE tributes SET status = 'FAILED' WHERE token = ? AND status = 'PENDING'", (token,))
     return {"ok": True}
+
+
+class TakedownRequest(BaseModel):
+    serial_id: str = Field(..., min_length=3, max_length=40)
+    kind: str = Field(..., pattern="^(photo|audio)$")
+    reason: str = Field(default="", max_length=200)
+
+
+@app.post("/api/admin/takedown")
+def admin_takedown(payload: TakedownRequest, request: Request):
+    admin = os.getenv("ADMIN_TOKEN", "").strip()
+    supplied = request.headers.get("x-admin-token", "").strip()
+    if not admin or not hmac.compare_digest(supplied, admin):
+        raise HTTPException(status_code=404, detail="Not found.")
+
+    column = "photo_url" if payload.kind == "photo" else "audio_url"
+    with db_session() as conn:
+        row = db_fetchone(conn, "SELECT token, " + column + " AS media FROM tributes WHERE serial_id = ?", (payload.serial_id,))
+        if not row or not row["media"]:
+            raise HTTPException(status_code=404, detail="No such media on this serial.")
+        db_execute(conn, "UPDATE tributes SET " + column + " = NULL WHERE serial_id = ?", (payload.serial_id,))
+    print(
+        f"[takedown] serial={payload.serial_id} kind={payload.kind} reason={payload.reason[:120]!r} at={datetime.now(timezone.utc).isoformat()}",
+        flush=True,
+    )
+    return {"ok": True, "note": "Also delete the asset in Cloudinary Media Library."}
 
 
 @app.post("/api/webhooks/cashfree")

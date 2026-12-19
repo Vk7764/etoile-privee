@@ -952,6 +952,11 @@ function CelestialStageCanvas({
   );
 }
 
+function isInAppBrowser() {
+  const ua = (typeof navigator !== 'undefined' && navigator.userAgent) || '';
+  return /FBAN|FBAV|Instagram|WhatsApp|Line\/|Twitter|MicroMessenger/i.test(ua);
+}
+
 function VoiceNoteRecorder({ token, hasAudio, onSaved }) {
   const [phase, setPhase] = useState('idle'); // idle | recording | ready | busy | done
   const [secs, setSecs] = useState(0);
@@ -979,7 +984,7 @@ function VoiceNoteRecorder({ token, hasAudio, onSaved }) {
   const start = async () => {
     setMsg('');
     if (typeof MediaRecorder === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
-      setMsg('Voice recording is not supported in this browser. Try Chrome or Safari.');
+      setMsg('Is browser mein voice recording nahi chalti. Chrome ya Safari mein kholein.');
       return;
     }
     try {
@@ -1074,6 +1079,14 @@ function VoiceNoteRecorder({ token, hasAudio, onSaved }) {
 
   if (hasAudio || phase === 'done') {
     return <p className="text-xs text-emerald-300">Voice note attached.</p>;
+  }
+
+  if (isInAppBrowser()) {
+    return (
+      <p className="text-xs text-[#FDE68A]">
+        Ye link WhatsApp ya Instagram ke andar khula hai, aur yahan mic kaam nahi karta. Upar ke menu se "Open in Chrome" ya "Open in Safari" chunein, phir voice note record karein.
+      </p>
+    );
   }
 
   return (
@@ -2047,8 +2060,51 @@ export default function App() {
     link.click();
   };
 
-  const handleAddPhoto = async (file) => {
-    if (!file || !settledData) return;
+  // Canvas se re-encode: EXIF (location, camera data) hat jaata hai, size bhi kam hota hai
+const stripAndCompressImage = (file) =>
+  new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const maxSide = 1600;
+        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+        const w = Math.round(img.width * scale);
+        const h = Math.round(img.height * scale);
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+        canvas.toBlob(
+          (blob) => {
+            URL.revokeObjectURL(url);
+            if (!blob) return reject(new Error('Image could not be processed.'));
+            resolve(new File([blob], 'photo.jpg', { type: 'image/jpeg' }));
+          },
+          'image/jpeg',
+          0.85
+        );
+      } catch (e) {
+        URL.revokeObjectURL(url);
+        reject(e);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('This image could not be read. Try another file.'));
+    };
+    img.src = url;
+  });
+
+  const handleAddPhoto = async (rawFile) => {
+    if (!rawFile || !settledData) return;
+    let file;
+    try {
+      file = await stripAndCompressImage(rawFile);
+    } catch (err) {
+      setPhotoMsg(err.message);
+      return;
+    }
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) {
       setPhotoMsg('Please choose a JPG, PNG or WEBP image under 5 MB.');
       return;
