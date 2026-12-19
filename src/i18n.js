@@ -24,6 +24,22 @@ const STRINGS = {
     memory_label: 'Cherished Memory',
     letter_label: 'Bespoke Tribute Letter *',
     compose_btn: 'Compose Haute-Couture Letter',
+    verified_tribute: 'Verified Tribute',
+    minted_for: 'Monument Minted for',
+    settled_pre: 'Includes your personalized early-send message + private vault link:',
+    settled_ready: 'Your bespoke invitation and private vault link are ready:',
+    monument_label: 'Monument',
+    devoted_to: 'A Bespoke Monument Devoted Exclusively To',
+    vault_brand: 'Étoile Privée Vault',
+    verifying_sub: 'Confirming payment signature and serial authenticity before unveiling this monument.',
+    wish_cast: 'Your wish has been cast into the sky of',
+    footer_verified: 'Cryptographically Verified Monument',
+    sealed_until: 'Sealed Until',
+    sealed_body: 'Sealed until a special day by {sender}. It will open for {recipient} on that day.',
+    until_christmas: 'until Christmas Day',
+    xmas_arrived: 'December 25 • Christmas Day Has Arrived',
+    occasion_badge_suffix: 'Eternal Keepsake Edition',
+    hero_title: 'Turn Your Devotion Into an Eternal Monument Worthy of Remembering Forever',
   },
   hi: {
     header_subtitle: 'हाउट-कूचर क्रिसमस स्मारक',
@@ -50,6 +66,22 @@ const STRINGS = {
     memory_label: 'प्रिय याद',
     letter_label: 'विशेष उपहार पत्र *',
     compose_btn: 'हॉट-कूचर पत्र लिखें',
+    verified_tribute: 'सत्यापित उपहार',
+    minted_for: 'स्मारक तैयार हुआ',
+    settled_pre: 'इसमें आपका व्यक्तिगत शीघ्र-भेजने वाला संदेश और निजी वॉल्ट लिंक शामिल है:',
+    settled_ready: 'आपका निजी इनवाइट और वॉल्ट लिंक तैयार है:',
+    monument_label: 'स्मारक',
+    devoted_to: 'यह विशेष स्मारक समर्पित है',
+    vault_brand: 'Étoile Privée वॉल्ट',
+    verifying_sub: 'स्मारक खोलने से पहले भुगतान और पहचान की पुष्टि हो रही है।',
+    wish_cast: 'आपकी इच्छा इस आकाश में भेजी गई:',
+    footer_verified: 'क्रिप्टोग्राफिक रूप से सत्यापित स्मारक',
+    sealed_until: 'इस तारीख तक बंद',
+    sealed_body: '{sender} ने इसे एक खास दिन तक सील किया है। उसी दिन यह {recipient} के लिए खुलेगा।',
+    until_christmas: 'क्रिसमस तक',
+    xmas_arrived: '25 दिसंबर • क्रिसमस आ गया है',
+    occasion_badge_suffix: 'शाश्वत स्मृति संस्करण',
+    hero_title: 'अपनी भावना को एक ऐसे शाश्वत स्मारक में बदलें जो हमेशा याद रहे',
   },
   'hi-Latn': {
     header_subtitle: 'Haute-Couture Christmas Monuments',
@@ -76,6 +108,22 @@ const STRINGS = {
     memory_label: 'Yaadgaar pal',
     letter_label: 'Bespoke tribute letter *',
     compose_btn: 'Haute-couture letter compose karein',
+    verified_tribute: 'Verified Tribute',
+    minted_for: 'Monument ready for',
+    settled_pre: 'Isme aapka personal early-send message aur private vault link shamil hai:',
+    settled_ready: 'Aapka bespoke invitation aur private vault link ready hai:',
+    monument_label: 'Monument',
+    devoted_to: 'Ek bespoke monument jo exclusively dedicate hai',
+    vault_brand: 'Étoile Privée Vault',
+    verifying_sub: 'Monument khulne se pehle payment aur serial ki pushti ho rahi hai.',
+    wish_cast: 'Aapki wish is sky mein bheji gayi:',
+    footer_verified: 'Cryptographically Verified Monument',
+    sealed_until: 'Sealed Until',
+    sealed_body: '{sender} ne ise ek khaas din tak seal kiya hai. Usi din ye {recipient} ke liye khulega.',
+    until_christmas: 'until Christmas Day',
+    xmas_arrived: 'December 25 • Christmas Day aa gaya hai',
+    occasion_badge_suffix: 'Eternal Keepsake Edition',
+    hero_title: 'Apni devotion ko ek aisa eternal monument banayein jo hamesha yaad rahe',
   },
   es: {
     header_subtitle: 'Monumentos navideños de alta costura',
@@ -102,6 +150,22 @@ const STRINGS = {
     memory_label: 'Recuerdo querido',
     letter_label: 'Carta de tributo a medida *',
     compose_btn: 'Redactar carta de alta costura',
+    verified_tribute: 'Tributo verificado',
+    minted_for: 'Monumento creado para',
+    settled_pre: 'Incluye tu mensaje personal de envío anticipado y tu enlace privado de bóveda:',
+    settled_ready: 'Tu invitación a medida y tu enlace privado de bóveda están listos:',
+    monument_label: 'Monumento',
+    devoted_to: 'Un monumento exclusivo dedicado a',
+    vault_brand: 'Bóveda Étoile Privée',
+    verifying_sub: 'Confirmando la firma del pago y la autenticidad antes de revelar este monumento.',
+    wish_cast: 'Tu deseo fue lanzado al cielo de',
+    footer_verified: 'Monumento verificado criptográficamente',
+    sealed_until: 'Sellado hasta',
+    sealed_body: '{sender} lo selló hasta un día especial. Se abrirá para {recipient} ese día.',
+    until_christmas: 'hasta el día de Navidad',
+    xmas_arrived: '25 de diciembre • ¡Ha llegado la Navidad!',
+    occasion_badge_suffix: 'Edición de recuerdo eterno',
+    hero_title: 'Convierte tu devoción en un monumento eterno digno de recordar para siempre',
   },
   fr: {
     header_subtitle: 'Monuments de Noël haute couture',
@@ -128,6 +192,22 @@ const STRINGS = {
     memory_label: 'Souvenir cher',
     letter_label: 'Lettre d’hommage sur mesure *',
     compose_btn: 'Rédiger une lettre haute couture',
+    verified_tribute: 'Hommage vérifié',
+    minted_for: 'Monument créé pour',
+    settled_pre: 'Comprend votre message personnel d’envoi anticipé et votre lien de coffre privé :',
+    settled_ready: 'Votre invitation sur mesure et votre lien de coffre privé sont prêts :',
+    monument_label: 'Monument',
+    devoted_to: 'Un monument exclusif dédié à',
+    vault_brand: 'Coffre Étoile Privée',
+    verifying_sub: 'Vérification de la signature du paiement avant de dévoiler ce monument.',
+    wish_cast: 'Votre vœu a été envoyé dans le ciel de',
+    footer_verified: 'Monument vérifié cryptographiquement',
+    sealed_until: 'Scellé jusqu’au',
+    sealed_body: 'Scellé jusqu’à un jour spécial par {sender}. Il s’ouvrira pour {recipient} ce jour-là.',
+    until_christmas: 'jusqu’à Noël',
+    xmas_arrived: '25 décembre • Noël est arrivé',
+    occasion_badge_suffix: 'Édition souvenir éternel',
+    hero_title: 'Transformez votre dévotion en un monument éternel digne d’être gardé à jamais',
   },
 };
 
@@ -193,6 +273,36 @@ export function occasionLabel(id, locale) {
 export function relationshipLabel(id, locale) {
   const table = RELATIONSHIP_LABELS[locale] || RELATIONSHIP_LABELS.en;
   return table[id] || id;
+}
+
+const GREETINGS = {
+  en: { christmas: 'Merry Christmas', birthday: 'Happy Birthday', anniversary: 'Happy Anniversary', diwali: 'Happy Diwali', sorry: 'I Am Truly Sorry', miss_you: 'I Miss You', new_year: 'Happy New Year' },
+  hi: { christmas: 'क्रिसमस मुबारक', birthday: 'जन्मदिन मुबारक', anniversary: 'सालगिरह मुबारक', diwali: 'शुभ दिवाली', sorry: 'सच्चे दिल से माफ़ी', miss_you: 'तुम्हारी याद आ रही है', new_year: 'नया साल मुबारक' },
+  'hi-Latn': { christmas: 'Merry Christmas', birthday: 'Janmdin mubarak', anniversary: 'Saalgirah mubarak', diwali: 'Shubh Diwali', sorry: 'Sach mein sorry', miss_you: 'Miss You', new_year: 'Naya saal mubarak' },
+  es: { christmas: 'Feliz Navidad', birthday: 'Feliz cumpleaños', anniversary: 'Feliz aniversario', diwali: 'Feliz Diwali', sorry: 'Lo siento de verdad', miss_you: 'Te extraño', new_year: 'Feliz Año Nuevo' },
+  fr: { christmas: 'Joyeux Noël', birthday: 'Joyeux anniversaire', anniversary: 'Joyeux anniversaire de mariage', diwali: 'Joyeux Diwali', sorry: 'Je suis sincèrement désolé', miss_you: 'Tu me manques', new_year: 'Bonne année' },
+};
+
+const INVITE_SUFFIX = {
+  en: 'PRIVATE MONUMENT',
+  hi: 'निजी स्मारक',
+  'hi-Latn': 'PRIVATE MONUMENT',
+  es: 'MONUMENTO PRIVADO',
+  fr: 'MONUMENT PRIVÉ',
+};
+
+export function greetingFor(occasionId, locale) {
+  const table = GREETINGS[locale] || GREETINGS.en;
+  return table[occasionId] || GREETINGS.en[occasionId] || GREETINGS.en.christmas;
+}
+
+export function occasionBadge(occasionId, locale) {
+  const t = makeT(locale);
+  return `${occasionLabel(occasionId, locale)} • ${t.occasion_badge_suffix}`;
+}
+
+export function occasionInviteTitle(occasionId, locale) {
+  return `${occasionLabel(occasionId, locale).toUpperCase()} • ${INVITE_SUFFIX[locale] || INVITE_SUFFIX.en}`;
 }
 
 export const LANGUAGES = [

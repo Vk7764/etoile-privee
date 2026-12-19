@@ -41,7 +41,7 @@ import {
 } from 'lucide-react';
 import { OCCASIONS, getOccasion, getTributeMessages } from './occasions.js';
 import { getRevealConfig } from './reveals.js';
-import { makeT, LANGUAGES, detectLang, MEMORY_PREFIX, occasionLabel, relationshipLabel } from './i18n.js';
+import { makeT, LANGUAGES, detectLang, MEMORY_PREFIX, occasionLabel, relationshipLabel, greetingFor, occasionBadge, occasionInviteTitle } from './i18n.js';
 
 const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/$/, '');
 if (import.meta.env.PROD && API_URL.includes('localhost')) {
@@ -446,14 +446,17 @@ function buildLuxuryInvitationText({
   serialId,
   shareUrl,
   isBeforeChristmas,
+  occasionId = 'christmas',
+  locale = 'en',
 }) {
+  const occTitle = occasionInviteTitle(occasionId, locale);
   const theme = getRelationshipTheme(relationship);
   const excitementLine = isBeforeChristmas
     ? `✨ "${theme.earlyExcitement}"`
-    : `🎄 "Merry Christmas! May this bespoke celestial monument shine for you forever."`;
+    : `🎄 "${greetingFor(occasionId, locale)}! May this bespoke celestial monument shine for you forever."`;
 
   return [
-    `🎄✨ *ÉTOILE PRIVÉE • PRIVATE CHRISTMAS MONUMENT* ✨🎄`,
+    `🎄✨ *ÉTOILE PRIVÉE • ${occTitle}* ✨🎄`,
     ``,
     `For *${recipientName}* — From *${senderName}*`,
     `✦ *${theme.inviteHeadline}*`,
@@ -462,7 +465,7 @@ function buildLuxuryInvitationText({
     ``,
     excitementLine,
     ``,
-    `Tap below to break the 24K Gold Wax Seal & unveil your private Christmas experience:`,
+    `Tap below to break the 24K Gold Wax Seal & unveil your private experience:`,
     `${shareUrl}`,
   ]
     .filter(Boolean)
@@ -1156,7 +1159,7 @@ export default function App() {
     return ['localhost', '127.0.0.1'].includes(window.location.hostname);
   }, []);
 
-  const [xmasClock, setXmasClock] = useState(() => getChristmasClock(new Date()));
+  const [xmasClockRaw, setXmasClock] = useState(() => getChristmasClock(new Date()));
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -1223,8 +1226,32 @@ export default function App() {
   const [photoMsg, setPhotoMsg] = useState('');
   const [lang, setLang] = useState(() => detectLang());
   // Recipient ka page sender ki language mein khulega, kyunki message bhi wahi hai
-  const activeLang = tributeToken && verifiedTribute?.locale ? verifiedTribute.locale : lang;
+  const [recipientLangPick, setRecipientLangPick] = useState('');
+  const activeLang = recipientLangPick || (tributeToken && verifiedTribute?.locale ? verifiedTribute.locale : lang);
   const T = makeT(activeLang);
+
+  const clockOccasion = (tributeToken && verifiedTribute ? verifiedTribute.occasion : occasion) || 'christmas';
+  const xmasClock = useMemo(() => {
+    const pad = (n) => String(n).padStart(2, '0');
+    if (clockOccasion !== 'christmas') {
+      return {
+        ...xmasClockRaw,
+        isBefore: false,
+        isChristmasDay: false,
+        badgeText: occasionBadge(clockOccasion, activeLang),
+      };
+    }
+    if (xmasClockRaw.isBefore) {
+      return {
+        ...xmasClockRaw,
+        badgeText: `${xmasClockRaw.days}d ${pad(xmasClockRaw.hours)}h ${pad(xmasClockRaw.minutes)}m ${pad(xmasClockRaw.seconds)}s ${T.until_christmas}`,
+      };
+    }
+    if (xmasClockRaw.isChristmasDay) {
+      return { ...xmasClockRaw, badgeText: T.xmas_arrived };
+    }
+    return { ...xmasClockRaw, badgeText: occasionBadge('christmas', activeLang) };
+  }, [xmasClockRaw, clockOccasion, activeLang]);
 
   const changeLang = (code) => {
     setLang(code);
@@ -2188,10 +2215,10 @@ const stripAndCompressImage = (file) =>
       return (
         <div className="min-h-[100dvh] bg-[#050507] text-[#FAF6EE] flex flex-col items-center justify-center p-6 text-center">
           <EtoileBrandLogo size={64} className="mb-5 animate-pulse" />
-          <p className="text-xs tracking-[0.28em] text-[#D4AF37] uppercase mb-2">Étoile Privée Christmas Vault</p>
+          <p className="text-xs tracking-[0.28em] text-[#D4AF37] uppercase mb-2">{T.vault_brand}</p>
           <h1 className="text-2xl font-serif text-[#FAF6EE]">{T.verifying}</h1>
           <p className="text-sm text-[#FAF6EE]/60 mt-2 max-w-md">
-            Confirming payment signature and serial authenticity before unveiling this Christmas monument.
+            {T.verifying_sub}
           </p>
         </div>
       );
@@ -2225,7 +2252,7 @@ const stripAndCompressImage = (file) =>
     const revealCfg = getRevealConfig(verifiedTribute.relationship, activeLang);
 
     if (verifiedTribute.locked) {
-      const dateText = new Date(`${verifiedTribute.unlock_at}T00:00:00+05:30`).toLocaleDateString(undefined, {
+      const dateText = new Date(`${verifiedTribute.unlock_at}T00:00:00+05:30`).toLocaleDateString(activeLang === 'hi' ? 'hi-IN' : activeLang === 'hi-Latn' ? 'en-IN' : activeLang, {
         year: 'numeric',
         month: 'long',
         day: 'numeric',
@@ -2234,10 +2261,10 @@ const stripAndCompressImage = (file) =>
         <div className="min-h-[100dvh] bg-[#050507] text-[#FAF6EE] flex flex-col items-center justify-center p-6 text-center">
           <div className="max-w-md w-full rounded-2xl border border-[#D4AF37]/45 bg-[#0C0D12] p-8">
             <EtoileBrandLogo size={54} className="mx-auto mb-4" />
-            <p className="text-xs tracking-[0.25em] text-[#D4AF37] uppercase mb-2">Sealed Until</p>
+            <p className="text-xs tracking-[0.25em] text-[#D4AF37] uppercase mb-2">{T.sealed_until}</p>
             <h1 className="text-2xl font-serif text-[#FAF6EE] mb-3">{dateText}</h1>
             <p className="text-sm text-[#FAF6EE]/70 leading-relaxed mb-6">
-              {verifiedTribute.sender_name} ne ye tribute {verifiedTribute.recipient_name} ke liye ek khaas din tak seal kiya hai. Usi din ye khulega.
+              {T.sealed_body.replace('{sender}', verifiedTribute.sender_name).replace('{recipient}', verifiedTribute.recipient_name)}
             </p>
             <a
               href={window.location.pathname}
@@ -2271,7 +2298,7 @@ const stripAndCompressImage = (file) =>
             </div>
 
             <p className="text-xs tracking-[0.25em] text-[#FAF6EE]/85 uppercase mb-2 [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]">
-              A Bespoke Christmas Monument Devoted Exclusively To
+              {T.devoted_to}
             </p>
             <h1 className="text-3xl sm:text-5xl font-serif text-[#FAF6EE] mb-2 [text-shadow:0_2px_14px_rgba(0,0,0,0.98)]">
               {verifiedTribute.recipient_name}
@@ -2329,6 +2356,18 @@ const stripAndCompressImage = (file) =>
           <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#090A0F]/60 backdrop-blur-md border border-[#D4AF37]/45 text-xs text-[#FDE68A]">
             <EtoileBrandLogo size={20} />
             <span>Serial #{verifiedTribute.serial_id}</span>
+            <select
+              value={activeLang}
+              onChange={(e) => setRecipientLangPick(e.target.value)}
+              aria-label="Language"
+              className="ml-1 bg-transparent text-[#FDE68A] text-[11px] outline-none cursor-pointer"
+            >
+              {LANGUAGES.map((l) => (
+                <option key={l.code} value={l.code} className="bg-[#07080B]">
+                  {l.label}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -2376,7 +2415,7 @@ const stripAndCompressImage = (file) =>
             />
           )}
           <h1 className="text-2xl sm:text-5xl font-serif text-[#FAF6EE] mb-2 [text-shadow:0_2px_14px_rgba(0,0,0,0.98)]">
-            {getOccasion(verifiedTribute.occasion).greeting}, {verifiedTribute.recipient_name}
+            {greetingFor(verifiedTribute.occasion, activeLang)}, {verifiedTribute.recipient_name}
           </h1>
           {verifiedTribute.nickname && (
             <p className="text-base italic font-serif text-[#FDE68A] mb-3 [text-shadow:0_2px_10px_rgba(0,0,0,0.95)]">
@@ -2397,7 +2436,7 @@ const stripAndCompressImage = (file) =>
 
           {wishGranted && (
             <div className="max-w-md mx-auto mb-4 px-4 py-2 rounded-full border border-emerald-400/50 bg-emerald-500/20 text-xs text-emerald-200 animate-pulse">
-              ✦ Your Christmas wish has been cast into the {verifiedTheme.atmosphereName} sky!
+              ✦ {T.wish_cast} {verifiedTheme.atmosphereName}
             </div>
           )}
 
@@ -2415,7 +2454,7 @@ const stripAndCompressImage = (file) =>
               <Crown className="w-4 h-4 text-[#D4AF37]" />
               {verifiedTribute.is_live_test
                 ? 'Verified ₹1.00 Community Blessing Edition'
-                : `Verified ${formatUsd(verifiedTribute.amount_usd)} Christmas Tribute`}
+                : `${T.verified_tribute} ${formatUsd(verifiedTribute.amount_usd)}`}
             </div>
           )}
 
@@ -2485,7 +2524,7 @@ const stripAndCompressImage = (file) =>
         </div>
 
         <div className="relative z-10 text-center text-[11px] text-[#FAF6EE]/70 [text-shadow:0_1px_6px_rgba(0,0,0,0.9)]">
-          Étoile Privée • Cryptographically Verified Christmas Monument
+          Étoile Privée • {T.footer_verified}
         </div>
       </div>
     );
@@ -2503,6 +2542,8 @@ const stripAndCompressImage = (file) =>
         serialId: settledData.serial_id,
         shareUrl: settledData.share_url,
         isBeforeChristmas: xmasClock.isBefore,
+        occasionId: settledData.occasion || 'christmas',
+        locale: 'en',
       })
     : '';
 
@@ -2585,7 +2626,7 @@ const stripAndCompressImage = (file) =>
               <span>{xmasClock.badgeText}</span>
             </p>
             <h1 className="text-base sm:text-xl font-serif text-[#FAF6EE] mt-0.5">
-              Turn Your Devotion Into an Eternal Christmas Monument Worthy of Remembering Forever
+              {T.hero_title}
             </h1>
           </div>
           <span className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-amber-500/35 bg-amber-500/10 text-amber-200 text-[11px] sm:text-xs">
@@ -2666,7 +2707,7 @@ const stripAndCompressImage = (file) =>
                     {dedicationDate || 'December 25, 2026'} • {starAlignment}
                   </p>
                   <h2 className="text-2xl sm:text-4xl font-serif text-[#FAF6EE] mb-1 [text-shadow:0_2px_12px_rgba(0,0,0,0.98)]">
-                    {getOccasion(occasion).greeting}, {recipientName || 'Recipient'}
+                    {greetingFor(occasion, lang)}, {recipientName || 'Recipient'}
                   </h2>
                   {nickname && (
                     <p className="text-sm italic font-serif text-[#FDE68A] mb-3 [text-shadow:0_2px_10px_rgba(0,0,0,0.95)]">
@@ -2687,7 +2728,7 @@ const stripAndCompressImage = (file) =>
                   {showAmount ? (
                     <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-[#D4AF37]/50 bg-[#050507]/55 text-[#FDE68A] text-xs font-semibold uppercase tracking-wider mb-4">
                       <Crown className="w-3.5 h-3.5 text-[#D4AF37]" />
-                      {formatUsd(amountUsd)} Christmas Monument
+                      {formatUsd(amountUsd)} {T.monument_label}
                     </div>
                   ) : (
                     <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-[#FAF6EE]/25 bg-[#050507]/45 text-[#FAF6EE]/85 text-xs uppercase tracking-wider mb-4">
@@ -3405,7 +3446,7 @@ const stripAndCompressImage = (file) =>
                     </button>
                   </div>
                   <h3 className="text-2xl sm:text-3xl font-serif text-[#FAF6EE] mb-3 [text-shadow:0_2px_12px_rgba(0,0,0,0.98)]">
-                    {getOccasion(occasion).greeting}, {recipientName || 'Recipient'}
+                    {greetingFor(occasion, lang)}, {recipientName || 'Recipient'}
                   </h3>
                   <p className="text-sm sm:text-base font-serif italic text-[#FAF6EE] leading-relaxed mb-4 [text-shadow:0_2px_12px_rgba(0,0,0,0.98)]">
                     “{message}”
@@ -3449,12 +3490,12 @@ const stripAndCompressImage = (file) =>
               Payment Verified • Serial #{settledData.serial_id}
             </p>
             <h3 className="text-2xl font-serif text-[#FAF6EE] mb-1">
-              Christmas Monument Minted for {settledData.recipient_name}
+              {T.minted_for} {settledData.recipient_name}
             </h3>
             <p className="text-xs text-[#FAF6EE]/70 mb-4">
               {xmasClock.isBefore
-                ? 'Includes your personalized Pre-Christmas Excitement Message + Private Vault Link:'
-                : 'Your bespoke Christmas invitation and private vault link are ready:'}
+                ? T.settled_pre
+                : T.settled_ready}
             </p>
 
             <div className="text-left p-4 rounded-2xl bg-[#06070A] border border-[#D4AF37]/35 mb-4">
