@@ -24,7 +24,7 @@ from fastapi.responses import JSONResponse, HTMLResponse
 from pydantic import BaseModel, Field
 import random
 import re
-from compose_pool import POOL as COMPOSE_POOL
+from compose_pool import POOL as COMPOSE_POOL, COMBO_POOL
 
 load_dotenv()
 
@@ -194,6 +194,7 @@ def init_db():
             db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS unlock_at TEXT")
             db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS photo_url TEXT")
             db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS audio_url TEXT")
+            db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS secondary_occasion TEXT")
             db_execute(conn, REPLIES_TABLE_SQL)
             db_execute(conn, IDEMPOTENCY_TABLE_SQL)
         return
@@ -265,6 +266,7 @@ def init_db():
             ("unlock_at", "TEXT"),
             ("photo_url", "TEXT"),
             ("audio_url", "TEXT"),
+            ("secondary_occasion", "TEXT"),
         ]
         conn.execute(REPLIES_TABLE_SQL)
         conn.execute(IDEMPOTENCY_TABLE_SQL)
@@ -302,6 +304,7 @@ class CreateOrderRequest(BaseModel):
     owner_key: Optional[str] = Field(default="", max_length=120)
     occasion: Optional[str] = Field(default="christmas", max_length=40)
     client_request_id: Optional[str] = Field(default="", max_length=64)
+    secondary_occasion: Optional[str] = Field(default="", max_length=40)
     locale: Optional[str] = Field(default="en", max_length=12)
     unlock_at: Optional[str] = Field(default="", max_length=10)
 
@@ -341,6 +344,19 @@ ALLOWED_OCCASIONS = {
 def _clean_occasion(value: Optional[str]) -> str:
     v = (value or "christmas").strip().lower()
     return v if v in ALLOWED_OCCASIONS else "christmas"
+
+
+def _clean_secondary(primary: str, value: Optional[str]) -> Optional[str]:
+    v = (value or "").strip().lower()
+    if not v or v == primary:
+        return None
+    return v if v in ALLOWED_OCCASIONS else None
+
+
+def combo_key(a: str, b: Optional[str]) -> str:
+    if not b:
+        return a
+    return "+".join(sorted([a, b]))
 
 
 class VerifyPaymentRequest(BaseModel):
@@ -567,11 +583,13 @@ def create_tribute_order(payload: CreateOrderRequest):
                     datetime.now(timezone.utc).isoformat(),
                 ),
             )
+        primary_clean = _clean_occasion(payload.occasion)
+        secondary_clean = _clean_secondary(primary_clean, payload.secondary_occasion)
         with db_session() as conn:
             db_execute(
                 conn,
-                "UPDATE tributes SET occasion = ? WHERE token = ?",
-                (_clean_occasion(payload.occasion), token),
+                "UPDATE tributes SET occasion = ?, secondary_occasion = ? WHERE token = ?",
+                (primary_clean, secondary_clean, token),
             )
             if req_id:
                 db_execute(
@@ -744,6 +762,7 @@ def get_verified_tribute(token: str):
             "sender_name": row["sender_name"],
             "relationship": row["relationship"],
             "occasion": row["occasion"] or "christmas",
+            "secondary_occasion": row["secondary_occasion"] or None,
             "locale": row["locale"] or "en",
             "amount_usd": row["amount_usd"],
             "show_amount": False,
@@ -775,6 +794,7 @@ def get_verified_tribute(token: str):
         "amount_usd": row["amount_usd"],
         "show_amount": bool(row["show_amount"]),
         "occasion": row["occasion"] or "christmas",
+        "secondary_occasion": row["secondary_occasion"] or None,
         "locale": row["locale"] or "en",
         "is_live_test": (row["amount_subunits"] == 100 and row["currency"] == "INR"),
     }
@@ -1034,6 +1054,7 @@ class ComposeV2Request(BaseModel):
     situation: str = Field(default="", max_length=1500)
     locale: str = Field(default="en", max_length=12)
     count: int = Field(default=3, ge=1, le=3)
+    secondary_occasion: str = Field(default="", max_length=40)
 
 
 def _clean_text(text: str, limit: int) -> str:
@@ -1041,6 +1062,106 @@ def _clean_text(text: str, limit: int) -> str:
     t = (text or "").replace("<", " ").replace(">", " ")
     t = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", t)
     return t.strip()[:limit]
+
+
+_VIP_REGISTER_BY_LOCALE = {
+    "hi": "Use formal respectful Hindi register ('aap' / 'आप').",
+    "hi-Latn": "Use formal respectful Hinglish register ('aap', never 'tum' or 'tu').",
+    "es": "Use formal respectful Spanish register ('usted', never 'tú').",
+    "fr": "Use formal respectful French register ('vous', never 'tu').",
+    "en": "Use a warm, respectful, dignified register appropriate for a mentor or VIP.",
+}
+
+_PHYSICAL_PROXIMITY_BAN = (
+    "DISTANCE RULE: Never write physical closeness lines like 'sitting next to you', "
+    "'in the next room', 'paas baithi ho', 'paas baithe', 'beside you', or 'in the same room'. "
+    "The sender is physically apart from the recipient."
+)
+
+_CRUSH_NO_PET_NAMES = (
+    "CRUSH RULE: Never use romantic pet names like 'my love', 'meri jaan', 'jaan', "
+    "'darling', 'sweetheart', 'mi amor', or 'mon amour'. Use their name or plain 'you' / 'tum' / 'aap'."
+)
+
+_SCRIPT_RULE = {
+    "hi-Latn": "SCRIPT RULE: Write strictly in Latin letters (Roman Hinglish). No Devanagari or non-Latin characters.",
+    "hi": "SCRIPT RULE: Write strictly in Devanagari script for Hindi. No Roman Hinglish.",
+    "en": "SCRIPT RULE: Write strictly in English.",
+    "es": "SCRIPT RULE: Write strictly in Spanish.",
+    "fr": "SCRIPT RULE: Write strictly in French.",
+}
+
+
+def _combo_tone_rules(primary: str, secondary: str) -> str:
+    rules = []
+    involved = {primary, secondary} - {""}
+    if "sorry" in involved:
+        rules.append(
+            "APOLOGY RULE: Open with a plain, sincere apology with no excuses. Keep the tone soft and humble. "
+            "End with a gentle wish. Do not use loud festive or party language."
+        )
+    if "miss_you" in involved:
+        rules.append(_PHYSICAL_PROXIMITY_BAN)
+    if secondary and primary != secondary:
+        rules.append(
+            f"COMBO RULE: Naturally weave both '{primary}' and '{secondary}' into one cohesive message. "
+            "Do not attach them as disconnected sentences."
+        )
+    return " ".join(rules)
+
+
+def _v2_extra_guidance(p: "ComposeV2Request", locale: str) -> str:
+    primary = _clean_occasion(p.occasion)
+    secondary = _clean_secondary(primary, p.secondary_occasion) or ""
+    parts = [
+        f"Primary occasion: {primary}.",
+        f"Secondary occasion: {secondary or 'none'}.",
+        f"Relationship: {p.relationship}.",
+        "Aim for 5 to 7 natural sentences.",
+    ]
+    tone_rules = _combo_tone_rules(primary, secondary)
+    if tone_rules:
+        parts.append(tone_rules)
+    if p.relationship == "Crush (Bold Confession)":
+        parts.append(_CRUSH_NO_PET_NAMES)
+    if p.relationship == "VIP / Mentor":
+        parts.append(_VIP_REGISTER_BY_LOCALE.get(locale, _VIP_REGISTER_BY_LOCALE["en"]))
+    script_rule = _SCRIPT_RULE.get(locale, "")
+    if script_rule:
+        parts.append(script_rule)
+    return " ".join(parts) + " "
+
+
+def _style_anchor(locale: str, occasion: str, secondary: str, relationship: str) -> str:
+    pool_loc = COMPOSE_POOL.get(locale) or COMPOSE_POOL.get("en", {})
+    involved = {occasion, secondary} - {""}
+    order = []
+    if "sorry" in involved:
+        order.append("sorry")
+    if "miss_you" in involved:
+        order.append("miss_you")
+    order.append(occasion)
+    if secondary:
+        order.append(secondary)
+
+    sample = None
+    for occ in order:
+        occ_pool = pool_loc.get(occ)
+        if isinstance(occ_pool, dict) and occ_pool.get(relationship):
+            sample = occ_pool[relationship][0]
+            break
+    if not sample:
+        for occ in order:
+            occ_pool = COMPOSE_POOL.get("en", {}).get(occ)
+            if isinstance(occ_pool, dict) and occ_pool.get(relationship):
+                sample = occ_pool[relationship][0]
+                break
+    if not sample:
+        return ""
+    return (
+        "\n\nSTYLE REFERENCE (match the grounded tone and rhythm only; never copy wording or facts):\n"
+        f"<reference>{sample}</reference>\n"
+    )
 
 
 def _v2_user_prompt(p: "ComposeV2Request", locale: str) -> str:
@@ -1075,6 +1196,7 @@ def _v2_user_prompt(p: "ComposeV2Request", locale: str) -> str:
         "Letter 3 angle: " + COMPOSE_ANGLES[2] + "\n"
         "Do not start any letter with the recipient's name. Use the name at most once per letter. "
         f"Situation mode: {mode}. "
+        f"{_v2_extra_guidance(p, locale)}"
         "The sender may write with spelling mistakes, short forms, or broken grammar (for example 'collage' for college, 'scl' for school, 'frnd' for friend, 'bcz' for because). "
         "Understand the real meaning and emotion, write the letter in correct, natural language, and do not copy the typos into the letter. "
         "Do not treat a spelling variation as a new fact. "
@@ -1302,6 +1424,25 @@ def _invented_detail(text: str, situation: str) -> str:
     return ""
 
 
+_PLACEHOLDER_RE = re.compile(r"\[[^\]]{1,30}\]|\{[^}]{1,30}\}|<[^>]{1,30}>", re.I)
+
+_AI_CLICHE_RE = re.compile(
+    r"\b(tapestry|testament|delve|delving|symphony of|embark|journey of love|in the realm of|"
+    r"unwavering|resonate|vibrant tapestry|beacon of|kaleidoscope)\b",
+    re.I,
+)
+
+
+def _script_ok(text: str, locale: str) -> bool:
+    has_deva = bool(re.search(r"[\u0900-\u097F]", text))
+    has_nonlatin_other = bool(re.search(r"[\u0400-\u04FF\u0600-\u06FF\u4E00-\u9FFF]", text))
+    if has_nonlatin_other:
+        return False
+    if locale == "hi":
+        return has_deva
+    return not has_deva
+
+
 def _validate_letters(raw: str, locale: str, want: int = 3, name_hint: str = "", situation_hint: str = "") -> list:
     reasons = []
     s = (raw or "").strip()
@@ -1347,6 +1488,15 @@ def _validate_letters(raw: str, locale: str, want: int = 3, name_hint: str = "",
         if _BANNED_STYLE_RE.search(t):
             reasons.append(f"#{idx}:style")
             continue
+        if _PLACEHOLDER_RE.search(t):
+            reasons.append(f"#{idx}:placeholder")
+            continue
+        if _AI_CLICHE_RE.search(t):
+            reasons.append(f"#{idx}:cliche")
+            continue
+        if not _script_ok(t, locale):
+            reasons.append(f"#{idx}:script_mix")
+            continue
         has_deva = bool(re.search(r"[\u0900-\u097F]", t))
         if (locale == "hi") != has_deva:
             reasons.append(f"#{idx}:script={'deva' if has_deva else 'latin'}")
@@ -1363,6 +1513,8 @@ def _validate_letters(raw: str, locale: str, want: int = 3, name_hint: str = "",
 def _compose_v2_ai(p: "ComposeV2Request"):
     letters, provider = _compose_v2_ai_core(p)
     if not letters:
+        letters, provider = _compose_v2_ai_core(p)
+    if not letters:
         return None, None
     if len(letters) < 3:
         extra = _repair_letters(p, provider, need=3 - len(letters), existing=letters)
@@ -1375,6 +1527,9 @@ def _compose_v2_ai(p: "ComposeV2Request"):
 def _compose_v2_ai_core(p: "ComposeV2Request"):
     locale = _clean_locale(p.locale)
     user = _v2_user_prompt(p, locale)
+    primary_occ = _clean_occasion(p.occasion)
+    secondary_occ = _clean_secondary(primary_occ, p.secondary_occasion) or ""
+    user += _style_anchor(locale, primary_occ, secondary_occ, p.relationship)
     started = _time.monotonic()
     errors = []
     for name, fn in COMPOSE_PROVIDER_CHAIN:
@@ -1449,6 +1604,21 @@ def _local_top_up(p: "ComposeV2Request", need: int, existing: list) -> list:
     return out
 
 
+def _pool_for_combo(locale: str, primary: str, secondary: str, relationship: str) -> list:
+    if secondary:
+        key = combo_key(primary, secondary)
+        items = (COMBO_POOL.get(locale, {}) or {}).get(key, {}).get(relationship) or []
+        if items:
+            return list(items)
+        for emo in ("sorry", "miss_you"):
+            if emo in (primary, secondary):
+                items = _pool_for(locale, emo, relationship)
+                if items:
+                    return items
+        return _pool_for(locale, primary, relationship)
+    return _pool_for(locale, primary, relationship)
+
+
 def _pool_for(locale: str, occasion: str, relationship: str) -> list:
     # Pehle exact locale+occasion+relationship, phir English same occasion, phir English christmas
     loc_pool = COMPOSE_POOL.get(locale) or {}
@@ -1464,7 +1634,9 @@ def _pool_for(locale: str, occasion: str, relationship: str) -> list:
 
 def _compose_v2_fallback(p: "ComposeV2Request") -> list:
     locale = _clean_locale(p.locale)
-    pool = _pool_for(locale, p.occasion or "christmas", p.relationship)
+    primary_occ = _clean_occasion(p.occasion)
+    secondary_occ = _clean_secondary(primary_occ, p.secondary_occasion) or ""
+    pool = _pool_for_combo(locale, primary_occ, secondary_occ, p.relationship)
     if not pool:
         raise HTTPException(status_code=503, detail="Letters are unavailable right now. Please try again.")
     return random.sample(pool, k=min(3, len(pool)))

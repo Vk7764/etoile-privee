@@ -112,6 +112,10 @@ const COMPOSE_NOTICE = {
   fr: 'Les lettres IA sont occupées pour le moment, voici donc des lettres prêtes (en anglais). Réessayez dans une minute.',
 };
 
+// Ye occasions dashboard par nahi dikhenge. Data aur backend support delete nahi hua hai.
+const HIDDEN_OCCASIONS = new Set(['diwali', 'new_year']);
+const VISIBLE_OCCASIONS = OCCASIONS.filter((o) => !HIDDEN_OCCASIONS.has(o.id));
+
 const ARCHETYPES = [
   { id: 'Lover / Soulmate', label: 'Lover / Soulmate', subtitle: 'Eternal romantic devotion' },
   { id: 'Crush (Bold Confession)', label: 'Crush (Bold Confession)', subtitle: 'High-stakes revelation' },
@@ -236,6 +240,66 @@ const RELATIONSHIP_THEMES = {
     inviteHeadline: 'An Early Sovereign Christmas Tribute In Your Honor',
   },
 };
+
+const SECONDARY_UI = {
+  en: {
+    label: 'Add a second feeling?',
+    opt: '(optional, max 1)',
+    hint: 'Both feelings will blend into one monument. Tap again to remove.',
+    sorryGreeting: 'With sincere apologies',
+    settledSorry: 'Your sincere apology and gentle wish are sealed inside. Here is your private vault link:',
+    mintedSorry: 'Private Tribute Ready for',
+    mintedDefault: 'Monument Ready for',
+  },
+  'hi-Latn': {
+    label: 'Saath mein ek aur feeling?',
+    opt: '(optional, sirf 1)',
+    hint: 'Dono feelings ek hi card mein milengi. Hatane ke liye dobara tap karein.',
+    sorryGreeting: 'Maafi ke saath',
+    settledSorry: 'Aapki sachchi maafi aur soft wish seal ho chuki hai. Niche aapka private vault link hai:',
+    mintedSorry: 'Private Tribute Tayyar —',
+    mintedDefault: 'Monument Tayyar —',
+  },
+  hi: {
+    label: 'साथ में एक और एहसास?',
+    opt: '(वैकल्पिक, अधिकतम 1)',
+    hint: 'दोनों एहसास एक ही कार्ड में जुड़ेंगे। हटाने के लिए दोबारा टैप करें।',
+    sorryGreeting: 'माफ़ी के साथ',
+    settledSorry: 'आपकी सच्ची माफ़ी और कोमल शुभकामना सुरक्षित हो गई है। नीचे आपका निजी वॉल्ट लिंक है:',
+    mintedSorry: 'निजी ट्रिब्यूट तैयार —',
+    mintedDefault: 'मोन्यूमेंट तैयार —',
+  },
+  es: {
+    label: '¿Añadir otro sentimiento?',
+    opt: '(opcional, máx. 1)',
+    hint: 'Ambos sentimientos se unirán en un solo tributo. Toca de nuevo para quitarlo.',
+    sorryGreeting: 'Con mis disculpas',
+    settledSorry: 'Tu disculpa sincera ya está sellada. Aquí tienes tu enlace privado:',
+    mintedSorry: 'Tributo Privado Listo para',
+    mintedDefault: 'Monumento Listo para',
+  },
+  fr: {
+    label: 'Ajouter un autre sentiment ?',
+    opt: '(optionnel, max 1)',
+    hint: 'Les deux sentiments seront réunis dans un seul hommage. Appuyez à nouveau pour retirer.',
+    sorryGreeting: 'Avec mes excuses',
+    settledSorry: 'Vos excuses sincères sont scellées. Voici votre lien privé :',
+    mintedSorry: 'Hommage Privé Prêt pour',
+    mintedDefault: 'Monument Prêt pour',
+  },
+};
+
+function secUi(locale) {
+  return SECONDARY_UI[locale] || SECONDARY_UI.en;
+}
+
+function isApologyCard(primary, secondary) {
+  return primary === 'sorry' || secondary === 'sorry';
+}
+
+function softGreeting(locale, primary, secondary) {
+  return isApologyCard(primary, secondary) ? secUi(locale).sorryGreeting : null;
+}
 
 function getRelationshipTheme(rel) {
   return RELATIONSHIP_THEMES[rel] || RELATIONSHIP_THEMES['Lover / Soulmate'];
@@ -1190,6 +1254,7 @@ export default function App() {
 
   const [relationship, setRelationship] = useState('Lover / Soulmate');
   const [occasion, setOccasion] = useState('christmas');
+  const [secondaryOccasion, setSecondaryOccasion] = useState('');
   const [recipientName, setRecipientName] = useState('Elena');
   const [nickname, setNickname] = useState('My Safe Harbor');
   const [senderName, setSenderName] = useState('Julian');
@@ -1603,12 +1668,18 @@ export default function App() {
 
   const handleSelectOccasion = (occId) => {
     setOccasion(occId);
+    if (secondaryOccasion === occId) setSecondaryOccasion('');
     const list =
       getTributeMessages(occId, relationship, lang) ||
       POETIC_TRIBUTES[relationship] ||
       POETIC_TRIBUTES['Lover / Soulmate'];
     setMessage(list[0]);
     setTributeIdx(0);
+  };
+
+  const handleSelectSecondary = (occId) => {
+    if (occId === occasion) return;
+    setSecondaryOccasion((prev) => (prev === occId ? '' : occId));
   };
 
   const handleComposePoetic = async () => {
@@ -1629,6 +1700,7 @@ export default function App() {
           situation: situation.trim(),
           locale: lang,
           count: 3,
+          secondary_occasion: secondaryOccasion || '',
         }),
       });
       const d = await res.json().catch(() => ({}));
@@ -1762,6 +1834,7 @@ export default function App() {
         amount_usd: enforcedUsd,
         show_amount: showAmount,
         occasion,
+        secondary_occasion: secondaryOccasion || null,
         is_live_test: isLiveTest || Boolean(verifyData.is_live_test),
         minted_at: new Date().toISOString(),
       };
@@ -1822,6 +1895,7 @@ export default function App() {
           show_amount: showAmount,
           is_live_test: isLiveTest,
           occasion,
+          secondary_occasion: secondaryOccasion || '',
           locale: lang,
           unlock_at: unlockDate,
           owner_key: getOwnerKey(),
@@ -2332,6 +2406,11 @@ const stripAndCompressImage = (file) =>
               </div>
             </button>
 
+            {verifiedTribute.secondary_occasion && (
+              <p className="text-[11px] text-[#FDE68A]/80 mb-2 [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]">
+                {occasionLabel(verifiedTribute.occasion, activeLang)} + {occasionLabel(verifiedTribute.secondary_occasion, activeLang)}
+              </p>
+            )}
             <p className="text-xs text-[#FAF6EE]/85 [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]">
               Sent by <span className="text-[#FAF6EE] font-medium">{verifiedTribute.sender_name}</span> •{' '}
               {verifiedSymphony.name} • Serial #{verifiedTribute.serial_id}
@@ -2415,7 +2494,7 @@ const stripAndCompressImage = (file) =>
             />
           )}
           <h1 className="text-2xl sm:text-5xl font-serif text-[#FAF6EE] mb-2 [text-shadow:0_2px_14px_rgba(0,0,0,0.98)]">
-            {greetingFor(verifiedTribute.occasion, activeLang)}, {verifiedTribute.recipient_name}
+            {softGreeting(activeLang, verifiedTribute.occasion, verifiedTribute.secondary_occasion) || greetingFor(verifiedTribute.occasion, activeLang)}, {verifiedTribute.recipient_name}
           </h1>
           {verifiedTribute.nickname && (
             <p className="text-base italic font-serif text-[#FDE68A] mb-3 [text-shadow:0_2px_10px_rgba(0,0,0,0.95)]">
@@ -2707,7 +2786,7 @@ const stripAndCompressImage = (file) =>
                     {dedicationDate || 'December 25, 2026'} • {starAlignment}
                   </p>
                   <h2 className="text-2xl sm:text-4xl font-serif text-[#FAF6EE] mb-1 [text-shadow:0_2px_12px_rgba(0,0,0,0.98)]">
-                    {greetingFor(occasion, lang)}, {recipientName || 'Recipient'}
+                    {softGreeting(lang, occasion, secondaryOccasion) || greetingFor(occasion, lang)}, {recipientName || 'Recipient'}
                   </h2>
                   {nickname && (
                     <p className="text-sm italic font-serif text-[#FDE68A] mb-3 [text-shadow:0_2px_10px_rgba(0,0,0,0.95)]">
@@ -2763,7 +2842,7 @@ const stripAndCompressImage = (file) =>
 
               <label className="block text-xs text-[#FAF6EE]/70 mb-2">Occasion</label>
               <div className="flex flex-wrap gap-1.5 mb-4">
-                {OCCASIONS.map((occ) => (
+                {VISIBLE_OCCASIONS.map((occ) => (
                   <button
                     key={occ.id}
                     type="button"
@@ -2778,6 +2857,35 @@ const stripAndCompressImage = (file) =>
                   </button>
                 ))}
               </div>
+              <div className="mb-4">
+                <label className="block text-xs text-[#FAF6EE]/70 mb-1">
+                  {secUi(lang).label}{' '}
+                  <span className="text-[#FAF6EE]/45">{secUi(lang).opt}</span>
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {VISIBLE_OCCASIONS.filter((o) => o.id !== occasion).map((occ) => (
+                    <button
+                      key={`sec-${occ.id}`}
+                      type="button"
+                      onClick={() => handleSelectSecondary(occ.id)}
+                      aria-pressed={secondaryOccasion === occ.id}
+                      className={`px-3 py-1 rounded-lg text-[11px] border transition cursor-pointer touch-manipulation ${
+                        secondaryOccasion === occ.id
+                          ? 'bg-[#FDE68A]/20 text-[#FDE68A] border-[#FDE68A]/70 font-semibold'
+                          : 'bg-transparent text-[#FAF6EE]/60 border-[#FAF6EE]/15 hover:border-[#FAF6EE]/40'
+                      }`}
+                    >
+                      {occasionLabel(occ.id, lang)}
+                    </button>
+                  ))}
+                </div>
+                {secondaryOccasion && (
+                  <p className="text-[10px] text-[#FAF6EE]/50 mt-1">
+                    {secUi(lang).hint}
+                  </p>
+                )}
+              </div>
+
               <label className="block text-xs text-[#FAF6EE]/70 mb-2">
                 {T.who_for} <span className="text-[#D4AF37]">(Sets Sky &amp; Early-Send Note)</span>
               </label>
@@ -3493,7 +3601,9 @@ const stripAndCompressImage = (file) =>
               {T.minted_for} {settledData.recipient_name}
             </h3>
             <p className="text-xs text-[#FAF6EE]/70 mb-4">
-              {xmasClock.isBefore
+              {isApologyCard(occasion, secondaryOccasion)
+                ? secUi(lang).settledSorry
+                : xmasClock.isBefore
                 ? T.settled_pre
                 : T.settled_ready}
             </p>
