@@ -2385,7 +2385,7 @@ const stripAndCompressImage = (file) =>
 
             {xmasClock.isBefore && (
               <div className="mb-4 px-4 py-3 rounded-2xl border border-[#D4AF37]/35 bg-[#050507]/50 text-xs italic font-serif text-[#FDE68A] leading-relaxed">
-                “{verifiedTheme.earlyExcitement}”
+                “{isApologyCard(verifiedTribute.occasion, verifiedTribute.secondary_occasion) ? T.sorry_early_note : verifiedTheme.earlyExcitement}”
               </div>
             )}
 
@@ -2509,7 +2509,7 @@ const stripAndCompressImage = (file) =>
 
           {xmasClock.isBefore && (
             <div className="max-w-lg mx-auto mb-5 px-4 py-2.5 rounded-xl border border-[#D4AF37]/35 bg-[#050507]/45 text-xs italic font-serif text-[#FDE68A] [text-shadow:0_1px_6px_rgba(0,0,0,0.95)]">
-              “{verifiedTheme.earlyExcitement}”
+              “{isApologyCard(verifiedTribute.occasion, verifiedTribute.secondary_occasion) ? T.sorry_early_note : verifiedTheme.earlyExcitement}”
             </div>
           )}
 
@@ -2796,7 +2796,7 @@ const stripAndCompressImage = (file) =>
 
                   {xmasClock.isBefore && (
                     <p className="text-[11px] italic font-serif text-[#FDE68A]/95 bg-[#050507]/45 border border-[#D4AF37]/30 rounded-xl px-3 py-2 my-3 [text-shadow:0_1px_6px_rgba(0,0,0,0.95)]">
-                      “{activeRelTheme.earlyExcitement}”
+                      “{isApologyCard(occasion, secondaryOccasion) ? T.sorry_early_note : activeRelTheme.earlyExcitement}”
                     </p>
                   )}
 
@@ -3010,7 +3010,7 @@ const stripAndCompressImage = (file) =>
 
               <div className="mb-3">
                 <label className="block text-[11px] text-[#FAF6EE]/65 mb-1">
-                  Reveal date (khaali chhodo to turant khulega)
+                  {T.reveal_date_label}
                 </label>
                 <input
                   type="date"
@@ -3598,7 +3598,7 @@ const stripAndCompressImage = (file) =>
               Payment Verified • Serial #{settledData.serial_id}
             </p>
             <h3 className="text-2xl font-serif text-[#FAF6EE] mb-1">
-              {T.minted_for} {settledData.recipient_name}
+              {isApologyCard(occasion, secondaryOccasion) ? T.sorry_minted_for : T.minted_for} {settledData.recipient_name}
             </h3>
             <p className="text-xs text-[#FAF6EE]/70 mb-4">
               {isApologyCard(occasion, secondaryOccasion)

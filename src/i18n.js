@@ -40,6 +40,9 @@ const STRINGS = {
     xmas_arrived: 'December 25 • Christmas Day Has Arrived',
     occasion_badge_suffix: 'Eternal Keepsake Edition',
     hero_title: 'Turn Your Devotion Into an Eternal Monument Worthy of Remembering Forever',
+    reveal_date_label: 'Reveal date (leave empty to open instantly)',
+    sorry_minted_for: 'Your apology is ready for',
+    sorry_early_note: 'The date is still ahead, and there is no need to reply right away. I did not want this apology to sit unsaid, so I wanted you to have it now.',
   },
   hi: {
     header_subtitle: 'हाउट-कूचर क्रिसमस स्मारक',
@@ -82,6 +85,9 @@ const STRINGS = {
     xmas_arrived: '25 दिसंबर • क्रिसमस आ गया है',
     occasion_badge_suffix: 'शाश्वत स्मृति संस्करण',
     hero_title: 'अपनी भावना को एक ऐसे शाश्वत स्मारक में बदलें जो हमेशा याद रहे',
+    reveal_date_label: 'खोलने की तारीख (खाली छोड़ें तो तुरंत खुलेगा)',
+    sorry_minted_for: 'आपकी माफ़ी तैयार है —',
+    sorry_early_note: 'तारीख अभी आनी बाकी है, और जवाब तुरंत देने की कोई जल्दी नहीं है। मैं यह माफ़ी अनकही नहीं रखना चाहता था, इसलिए चाहता था कि आप इसे अभी पढ़ लें।',
   },
   'hi-Latn': {
     header_subtitle: 'Haute-Couture Christmas Monuments',
@@ -124,6 +130,9 @@ const STRINGS = {
     xmas_arrived: 'December 25 • Christmas Day aa gaya hai',
     occasion_badge_suffix: 'Eternal Keepsake Edition',
     hero_title: 'Apni devotion ko ek aisa eternal monument banayein jo hamesha yaad rahe',
+    reveal_date_label: 'Kholne ki tareekh (khali chhodein to turant khulega)',
+    sorry_minted_for: 'Aapki maafi ready hai for',
+    sorry_early_note: 'Tareekh abhi aani baaki hai, aur jawab turant dene ki koi jaldi nahi hai. Main ye maafi ankahi nahi rakhna chahta tha, isliye chahta tha ki aap ise abhi padh lein.',
   },
   es: {
     header_subtitle: 'Monumentos navideños de alta costura',
@@ -166,6 +175,9 @@ const STRINGS = {
     xmas_arrived: '25 de diciembre • ¡Ha llegado la Navidad!',
     occasion_badge_suffix: 'Edición de recuerdo eterno',
     hero_title: 'Convierte tu devoción en un monumento eterno digno de recordar para siempre',
+    reveal_date_label: 'Fecha de revelación (déjala vacía para abrirlo al instante)',
+    sorry_minted_for: 'Tu disculpa está lista para',
+    sorry_early_note: 'La fecha aún está por llegar, y no hay prisa por responder. No quería que esta disculpa quedara sin decir, así que quise que la tuvieras ya.',
   },
   fr: {
     header_subtitle: 'Monuments de Noël haute couture',
@@ -208,6 +220,9 @@ const STRINGS = {
     xmas_arrived: '25 décembre • Noël est arrivé',
     occasion_badge_suffix: 'Édition souvenir éternel',
     hero_title: 'Transformez votre dévotion en un monument éternel digne d’être gardé à jamais',
+    reveal_date_label: 'Date de révélation (laissez vide pour ouvrir immédiatement)',
+    sorry_minted_for: 'Vos excuses sont prêtes pour',
+    sorry_early_note: 'La date est encore à venir, et il n’y a aucune urgence à répondre. Je ne voulais pas garder ces excuses sous silence, alors je voulais que vous les ayez maintenant.',
   },
 };
 
