@@ -2796,7 +2796,11 @@ const stripAndCompressImage = (file) =>
                     {dedicationDate || 'December 25, 2026'} • {starAlignment}
                   </p>
                   <h2 className="text-2xl sm:text-4xl font-serif text-[#FAF6EE] mb-1 [text-shadow:0_2px_12px_rgba(0,0,0,0.98)]">
-                    {softGreeting(lang, occasion, secondaryOccasion) || greetingFor(occasion, lang)}, {recipientName || 'Recipient'}
+                    {(secondaryOccasion
+                      ? [occasion, secondaryOccasion]
+                          .map((id) => (id === 'sorry' ? secUi(lang).sorryGreeting : greetingFor(id, lang)))
+                          .join(' • ')
+                      : softGreeting(lang, occasion, secondaryOccasion) || greetingFor(occasion, lang))}, {recipientName || 'Recipient'}
                   </h2>
                   {nickname && (
                     <p className="text-sm italic font-serif text-[#FDE68A] mb-3 [text-shadow:0_2px_10px_rgba(0,0,0,0.95)]">
