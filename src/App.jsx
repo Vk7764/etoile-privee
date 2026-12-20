@@ -3038,16 +3038,41 @@ const stripAndCompressImage = (file) =>
                 ))}
               </div>
 
-              <div className="mb-4 rounded-xl border border-[#D4AF37]/20 bg-[#07080B]/70 p-3">
-                <label className="flex items-center gap-2 text-xs text-[#FAF6EE]/80 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={preRevealMode !== 'none'}
-                    onChange={(event) => setPreRevealMode(event.target.checked ? 'cute' : 'none')}
-                    className="accent-[#D4AF37]"
-                  />
-                  <span>{T.pre_reveal_toggle}</span>
-                </label>
+              <div className="mb-4">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={preRevealMode !== 'none'}
+                  onClick={() =>
+                    setPreRevealMode(preRevealMode !== 'none' ? 'none' : 'cute')
+                  }
+                  className={`flex min-h-[60px] w-full items-center justify-between gap-4 rounded-xl border p-4 text-left transition-colors duration-200 touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]/70 focus-visible:ring-offset-2 focus-visible:ring-offset-[#050507] ${
+                    preRevealMode !== 'none'
+                      ? 'border-[#D4AF37]/50 bg-[#D4AF37]/[0.06]'
+                      : 'border-[#D4AF37]/30 bg-[#07080B]/70 hover:border-[#D4AF37]/45'
+                  }`}
+                >
+                  <span className="flex min-w-0 items-center gap-2 text-sm text-[#FAF6EE]/90">
+                    <span aria-hidden="true">✨</span>
+                    <span>{T.pre_reveal_toggle}</span>
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors duration-200 ${
+                      preRevealMode !== 'none'
+                        ? 'border-[#D4AF37] bg-[#D4AF37]'
+                        : 'border-[#FAF6EE]/15 bg-[#303238]'
+                    }`}
+                  >
+                    <span
+                      className={`pointer-events-none absolute left-0.5 top-0.5 h-5 w-5 rounded-full shadow-sm transition-transform duration-200 ease-in-out ${
+                        preRevealMode !== 'none'
+                          ? 'translate-x-5 bg-[#050507]'
+                          : 'translate-x-0 bg-[#FAF6EE]'
+                      }`}
+                    />
+                  </span>
+                </button>
                 {preRevealMode !== 'none' && (
                   <div className="mt-3 flex flex-wrap gap-2">
                     <button
