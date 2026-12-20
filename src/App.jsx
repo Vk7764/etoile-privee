@@ -1432,11 +1432,13 @@ export default function App() {
   const [lang, setLang] = useState(() => detectLang());
   const [recipientName, setRecipientName] = useState('Elena');
   const [nickname, setNickname] = useState('My Safe Harbor');
+  const [nicknameEdited, setNicknameEdited] = useState(false);
   const [senderName, setSenderName] = useState('Julian');
   const [dedicationDate, setDedicationDate] = useState('December 25, 2026');
   const [starAlignment, setStarAlignment] = useState(STAR_DEDICATIONS[0]);
   const [symphonyId, setSymphonyId] = useState('celesta');
   const [memoryNote, setMemoryNote] = useState('Walking under the December lights when time stood still');
+  const [memoryNoteEdited, setMemoryNoteEdited] = useState(false);
   const [message, setMessage] = useState(() => {
     const list =
       getTributeMessages(occasion, relationship, lang) ||
@@ -2048,8 +2050,8 @@ export default function App() {
           relationship,
           recipient_name: recipientName.trim(),
           sender_name: senderName.trim(),
-          nickname: nickname.trim(),
-          memory_note: memoryNote.trim(),
+          nickname: nicknameEdited ? nickname.trim() : '',
+          memory_note: memoryNoteEdited ? memoryNote.trim() : '',
           situation: situation.trim(),
           locale: lang,
           count: 3,
@@ -2089,10 +2091,12 @@ export default function App() {
           relationship,
           recipient_name: recipientName.trim(),
           sender_name: senderName.trim(),
-          nickname: nickname.trim(),
-          memory_note: memoryNote.trim(),
+          nickname: nicknameEdited ? nickname.trim() : '',
+          memory_note: memoryNoteEdited ? memoryNote.trim() : '',
+          situation: situation.trim(),
           locale: lang,
           count: 3,
+          secondary_occasion: secondaryOccasion || '',
         }),
       });
       const d = await res.json().catch(() => ({}));
@@ -3410,7 +3414,10 @@ const stripAndCompressImage = (file) =>
                   <input
                     type="text"
                     value={nickname}
-                    onChange={(e) => setNickname(e.target.value)}
+                    onChange={(e) => {
+                      setNickname(e.target.value);
+                      setNicknameEdited(true);
+                    }}
                     placeholder="e.g. My Safe Harbor"
                     className="w-full px-3 py-2 rounded-xl bg-[#07080B] border border-[#D4AF37]/25 text-base sm:text-sm text-[#FAF6EE] focus:outline-none focus:border-[#D4AF37]"
                   />
@@ -3466,8 +3473,11 @@ const stripAndCompressImage = (file) =>
                   <input
                     type="text"
                     value={memoryNote}
-                    onChange={(e) => setMemoryNote(e.target.value)}
-                    placeholder="Why they mean everything..."
+                    onChange={(e) => {
+                      setMemoryNote(e.target.value);
+                      setMemoryNoteEdited(true);
+                    }}
+                    placeholder="e.g. Walking under the December lights..."
                     className="w-full px-3 py-2 rounded-xl bg-[#07080B] border border-[#D4AF37]/25 text-base sm:text-sm text-[#FAF6EE] focus:outline-none focus:border-[#D4AF37]"
                   />
                 </div>
