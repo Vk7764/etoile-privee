@@ -1291,6 +1291,7 @@ export default function App() {
   const [relationship, setRelationship] = useState('Lover / Soulmate');
   const [occasion, setOccasion] = useState('christmas');
   const [secondaryOccasion, setSecondaryOccasion] = useState('');
+  const [lang, setLang] = useState(() => detectLang());
   const [recipientName, setRecipientName] = useState('Elena');
   const [nickname, setNickname] = useState('My Safe Harbor');
   const [senderName, setSenderName] = useState('Julian');
@@ -1298,7 +1299,14 @@ export default function App() {
   const [starAlignment, setStarAlignment] = useState(STAR_DEDICATIONS[0]);
   const [symphonyId, setSymphonyId] = useState('celesta');
   const [memoryNote, setMemoryNote] = useState('Walking under the December lights when time stood still');
-  const [message, setMessage] = useState(POETIC_TRIBUTES['Lover / Soulmate'][0]);
+  const [message, setMessage] = useState(() => {
+    const list =
+      getTributeMessages(occasion, relationship, lang) ||
+      POETIC_TRIBUTES[relationship] ||
+      POETIC_TRIBUTES['Lover / Soulmate'];
+    return list[0];
+  });
+  const [messageIsCustom, setMessageIsCustom] = useState(false);
   const [tributeIdx, setTributeIdx] = useState(0);
   const [amountUsd, setAmountUsd] = useState(2000);
   const [showAmount, setShowAmount] = useState(true);
@@ -1325,7 +1333,6 @@ export default function App() {
   const [unlockDate, setUnlockDate] = useState('');
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoMsg, setPhotoMsg] = useState('');
-  const [lang, setLang] = useState(() => detectLang());
   // Recipient ka page sender ki language mein khulega, kyunki message bhi wahi hai
   const [recipientLangPick, setRecipientLangPick] = useState('');
   const activeLang = recipientLangPick || (tributeToken && verifiedTribute?.locale ? verifiedTribute.locale : lang);
@@ -1356,6 +1363,15 @@ export default function App() {
 
   const changeLang = (code) => {
     setLang(code);
+    if (!messageIsCustom) {
+      const list =
+        getTributeMessages(occasion, relationship, code) ||
+        POETIC_TRIBUTES[relationship] ||
+        POETIC_TRIBUTES['Lover / Soulmate'];
+      const nextIdx = Math.min(tributeIdx, list.length - 1);
+      setMessage(list[nextIdx] || list[0]);
+      setTributeIdx(nextIdx);
+    }
     try {
       localStorage.setItem('etoile_lang', code);
     } catch {
@@ -1698,6 +1714,7 @@ export default function App() {
     setRelationship(relId);
     const list = getTributeMessages(occasion, relId, lang) || POETIC_TRIBUTES[relId] || POETIC_TRIBUTES['Lover / Soulmate'];
     setMessage(list[0]);
+    setMessageIsCustom(false);
     setTributeIdx(0);
     setBurstTrigger((n) => n + 1);
   };
@@ -1710,6 +1727,7 @@ export default function App() {
       POETIC_TRIBUTES[relationship] ||
       POETIC_TRIBUTES['Lover / Soulmate'];
     setMessage(list[0]);
+    setMessageIsCustom(false);
     setTributeIdx(0);
   };
 
@@ -1797,6 +1815,7 @@ export default function App() {
     if (composeSource === 'ai') {
       // AI letter mein memory pehle se bunti hai, isliye suffix nahi lagana
       setMessage(text);
+      setMessageIsCustom(true);
       setComposeOptions([]);
       return;
     }
@@ -1807,6 +1826,7 @@ export default function App() {
       ? ` ${MEMORY_PREFIX[lang] || MEMORY_PREFIX.en} ${cleanMem.charAt(0).toLowerCase() + cleanMem.slice(1)}.`
       : '';
     setMessage(`${prefix}${text}${suffix}`);
+    setMessageIsCustom(true);
     setComposeOptions([]);
   };
 
@@ -1818,6 +1838,7 @@ export default function App() {
       ? ` ${MEMORY_PREFIX[lang] || MEMORY_PREFIX.en} ${cleanMem.charAt(0).toLowerCase() + cleanMem.slice(1)}.`
       : '';
     setMessage(`${prefix}${text}${suffix}`);
+    setMessageIsCustom(true);
     setComposeOptions([]);
   };
 
@@ -2867,7 +2888,7 @@ const stripAndCompressImage = (file) =>
                   )}
 
                   <p className="text-sm font-serif text-[#FAF6EE] [text-shadow:0_2px_10px_rgba(0,0,0,0.98)]">
-                    With eternal devotion, <span className="text-[#FDE68A] font-semibold">{senderName || 'Sender'}</span>
+                    {T.devotion_signoff} <span className="text-[#FDE68A] font-semibold">{senderName || 'Sender'}</span>
                   </p>
                 </div>
               </div>
@@ -3126,7 +3147,10 @@ const stripAndCompressImage = (file) =>
               <textarea
                 rows={4}
                 value={message}
-                onChange={(e) => setMessage(e.target.value)}
+                onChange={(e) => {
+                  setMessage(e.target.value);
+                  setMessageIsCustom(true);
+                }}
                 className="w-full px-3 py-2 rounded-xl bg-[#07080B] border border-[#D4AF37]/25 text-base sm:text-sm text-[#FAF6EE] focus:outline-none focus:border-[#D4AF37] leading-relaxed"
               />
             </div>
