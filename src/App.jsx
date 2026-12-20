@@ -104,6 +104,14 @@ const COMPOSE_BUTTON_BUSY = {
   fr: 'Rédaction de vos lettres...',
 };
 
+const COMBO_PENDING_NOTE = {
+  en: 'Letters for this exact pair are not ready yet, so these focus on your main occasion.',
+  hi: 'इस जोड़ी के पत्र अभी तैयार नहीं हैं, इसलिए ये पत्र मुख्य अवसर पर केंद्रित हैं।',
+  'hi-Latn': 'Is jodi ke letters abhi ready nahi hain, isliye ye letters main occasion par focus karte hain.',
+  es: 'Las cartas para esta combinación aún no están listas, así que se centran en la ocasión principal.',
+  fr: 'Les lettres pour cette combinaison ne sont pas encore prêtes, elles se concentrent donc sur l’occasion principale.',
+};
+
 const COMPOSE_NOTICE = {
   en: 'AI letters are busy right now, so these ready letters are shown. Try again in a minute for fresh ones.',
   hi: 'AI letters abhi busy hain, isliye ye ready letters dikh rahe hain (ye English mein hain). Naye letters ke liye ek minute baad phir koshish karein.',
@@ -1709,7 +1717,9 @@ export default function App() {
       }
       setComposeSource(d.source === 'ai' ? 'ai' : 'fallback');
       setComposeOptions(d.messages);
-      if (d.source === 'fallback') {
+      if (d.combo_status === 'combo_pending') {
+        setComposeMsg(COMBO_PENDING_NOTE[lang] || COMBO_PENDING_NOTE.en);
+      } else if (d.source === 'fallback') {
         setComposeMsg(COMPOSE_NOTICE[lang] || COMPOSE_NOTICE.en);
       } else if (d.source === 'ai' && d.messages.length < 3) {
         setComposeMsg(`${d.messages.length} letters ready hain. Naye letters ke liye dobara koshish karein.`);

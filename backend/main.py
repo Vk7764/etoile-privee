@@ -1594,7 +1594,9 @@ def _repair_letters(p: "ComposeV2Request", provider: str, need: int, existing: l
 def _local_top_up(p: "ComposeV2Request", need: int, existing: list) -> list:
     """Last resort: curated pool se letter. Existing letters se duplicate nahi hoga."""
     locale = _clean_locale(p.locale)
-    pool = _pool_for(locale, p.occasion or "christmas", p.relationship)
+    primary_occ = _clean_occasion(p.occasion)
+    secondary_occ = _clean_secondary(primary_occ, p.secondary_occasion) or ""
+    pool, _ = _pool_for_combo(locale, primary_occ, secondary_occ, p.relationship)
     random.shuffle(pool)
     out = []
     for item in pool:
@@ -1604,7 +1606,35 @@ def _local_top_up(p: "ComposeV2Request", need: int, existing: list) -> list:
     return out
 
 
-def _pool_for_combo(locale: str, primary: str, secondary: str, relationship: str) -> list:
+def _pool_for_combo(locale: str, primary: str, secondary: str, relationship: str):
+    """Returns (items, status). status: single | combo | emotion | combo_pending."""
+    if not secondary:
+        return _pool_for(locale, primary, relationship), "single"
+    key = combo_key(primary, secondary)
+    items = ((COMBO_POOL.get(locale) or {}).get(key) or {}).get(relationship) or []
+    if items:
+        return list(items), "combo"
+    for emo in ("sorry", "miss_you"):
+        if emo in (primary, secondary):
+            items = _pool_for(locale, emo, relationship)
+            if items:
+                print(f"[compose] combo {key} empty, using emotion pool={emo}", flush=True)
+                return list(items), "emotion"
+    print(f"[compose] combo {key} empty for locale={locale}, secondary not represented", flush=True)
+    return _pool_for(locale, primary, relationship), "combo_pending"
+
+
+def _compose_v2_fallback_status(p: "ComposeV2Request"):
+    locale = _clean_locale(p.locale)
+    primary = p.occasion or "christmas"
+    secondary = _clean_secondary(primary, p.secondary_occasion) or ""
+    pool, status = _pool_for_combo(locale, primary, secondary, p.relationship)
+    if not pool:
+        raise HTTPException(status_code=503, detail="Letters are unavailable right now. Please try again.")
+    return random.sample(pool, k=min(3, len(pool))), status
+
+
+def _pool_for_combo_old(locale: str, primary: str, secondary: str, relationship: str) -> list:
     if secondary:
         key = combo_key(primary, secondary)
         items = (COMBO_POOL.get(locale, {}) or {}).get(key, {}).get(relationship) or []
@@ -1636,7 +1666,7 @@ def _compose_v2_fallback(p: "ComposeV2Request") -> list:
     locale = _clean_locale(p.locale)
     primary_occ = _clean_occasion(p.occasion)
     secondary_occ = _clean_secondary(primary_occ, p.secondary_occasion) or ""
-    pool = _pool_for_combo(locale, primary_occ, secondary_occ, p.relationship)
+    pool, _ = _pool_for_combo(locale, primary_occ, secondary_occ, p.relationship)
     if not pool:
         raise HTTPException(status_code=503, detail="Letters are unavailable right now. Please try again.")
     return random.sample(pool, k=min(3, len(pool)))
@@ -1668,7 +1698,8 @@ def compose_v2(payload: ComposeV2Request, request: Request):
     letters, provider = _compose_v2_ai(payload)
     if letters:
         return {"messages": letters, "source": "ai", "provider": provider}
-    return {"messages": _compose_v2_fallback(payload), "source": "fallback", "provider": None}
+    fb_letters, fb_status = _compose_v2_fallback_status(payload)
+    return {"messages": fb_letters, "source": "fallback", "provider": None, "combo_status": fb_status}
 
 
 @app.post("/api/compose-legacy")
@@ -1713,7 +1744,7 @@ def list_owner_tributes(key: str):
     sql = (
         "SELECT token, serial_id, recipient_name, sender_name, relationship, nickname, "
         "dedication_date, star_alignment, symphony_id, memory_note, message, "
-        "amount_usd, amount_subunits, currency, show_amount, verified_at, occasion, photo_url, audio_url, unlock_at "
+        "amount_usd, amount_subunits, currency, show_amount, verified_at, occasion, photo_url, audio_url, unlock_at, secondary_occasion "
         "FROM tributes WHERE owner_hash = ? AND status = 'VERIFIED' "
         "ORDER BY verified_at DESC LIMIT 50"
     )

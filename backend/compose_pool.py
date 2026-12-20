@@ -2861,6 +2861,12 @@ COMBO_POOL = {
     },
 }
 
+# Guard: agar COMBO_POOL pehle se defined hai to overwrite nahi hoga
+try:
+    COMBO_POOL
+except NameError:
+    COMBO_POOL = {"en": {}, "hi": {}, "hi-Latn": {}, "es": {}, "fr": {}}
+
 ALLOWED_COMBO_KEYS = [
     "christmas+miss_you",
     "christmas+sorry",
