@@ -1247,6 +1247,143 @@ function VoiceNoteRecorder({ token, hasAudio, onSaved }) {
   );
 }
 
+function PreRevealExperience({
+  questions,
+  questionIndex,
+  reaction,
+  answerLocked,
+  responses,
+  moodOpen,
+  mood,
+  translations,
+  onAnswer,
+  onSkipQuestion,
+  onSkipAll,
+  onMood,
+}) {
+  const activeQuestion = questions[questionIndex];
+  const activeResponse = responses[questionIndex];
+
+  return (
+    <>
+      <style>{`
+        @keyframes preRevealFloat {
+          0%, 100% { transform: translateY(0); opacity: 0.55; }
+          50% { transform: translateY(-7px); opacity: 1; }
+        }
+        .pre-reveal-float { animation: preRevealFloat 2.4s ease-in-out infinite; }
+        @media (prefers-reduced-motion: reduce) {
+          .pre-reveal-float { animation: none; }
+        }
+      `}</style>
+      <div className="relative z-10 max-w-md w-full rounded-2xl border border-[#D4AF37]/45 bg-[#050507]/75 backdrop-blur-md p-6 sm:p-8 text-left shadow-[0_16px_50px_rgba(0,0,0,0.4)]">
+        <span
+          className="pre-reveal-float absolute right-7 top-6 text-lg text-[#FDE68A]"
+          aria-hidden="true"
+        >
+          {moodOpen ? '✨' : activeQuestion?.accentEmoji}
+        </span>
+        <span
+          className="pre-reveal-float absolute left-7 top-12 text-xs text-[#D4AF37]/80"
+          style={{ animationDelay: '0.5s' }}
+          aria-hidden="true"
+        >
+          ✦
+        </span>
+        {moodOpen ? (
+          <>
+            <h3 className="min-h-20 pr-5 font-serif text-xl leading-relaxed text-[#FAF6EE] [text-shadow:0_2px_12px_rgba(0,0,0,0.9)]">
+              {translations.pre_reveal_mood_question}
+            </h3>
+            <div className="mt-6 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {translations.pre_reveal_mood_options.map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  aria-pressed={mood === option}
+                  onClick={() => onMood(option)}
+                  disabled={answerLocked}
+                  className={`rounded-xl border px-4 py-3 text-sm transition disabled:opacity-60 ${
+                    mood === option
+                      ? 'border-[#D4AF37]/80 bg-[#D4AF37]/15 text-[#FDE68A]'
+                      : 'border-[#D4AF37]/35 bg-[#0A0B0F]/80 text-[#FAF6EE] hover:border-[#D4AF37] hover:bg-[#D4AF37]/10'
+                  }`}
+                >
+                  {option}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => onMood(null, true)}
+              disabled={answerLocked}
+              className="mt-4 w-full rounded-xl border border-[#D4AF37]/25 bg-[#0A0B0F]/45 px-4 py-2.5 text-xs text-[#FAF6EE]/70 transition hover:border-[#D4AF37]/45 hover:text-[#FDE68A] disabled:opacity-60"
+            >
+              {translations.pre_reveal_skip_question}
+            </button>
+          </>
+        ) : (
+          <>
+            <p className="mb-5 text-[10px] uppercase tracking-[0.2em] text-[#D4AF37]">
+              {translations.pre_reveal_progress
+                .replace('{current}', String(questionIndex + 1))
+                .replace('{total}', String(questions.length))}
+            </p>
+            <h3 className="min-h-20 pr-5 font-serif text-xl leading-relaxed text-[#FAF6EE] [text-shadow:0_2px_12px_rgba(0,0,0,0.9)]">
+              {activeQuestion.question}
+            </h3>
+            {reaction && (
+              <p
+                className="mt-5 min-h-12 rounded-xl border border-[#D4AF37]/20 bg-[#D4AF37]/5 px-4 py-3 text-center font-serif text-sm italic text-[#FDE68A]"
+                role="status"
+                aria-live="polite"
+              >
+                {reaction}
+                {activeResponse?.selectedOption && (
+                  <span className="mt-1 block font-sans text-[11px] not-italic text-[#FAF6EE]/65">
+                    {activeResponse.selectedOption}
+                  </span>
+                )}
+              </p>
+            )}
+            {!reaction && (
+              <div className="mt-6 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {activeQuestion.options.map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    onClick={() => onAnswer(option)}
+                    disabled={answerLocked}
+                    className="rounded-xl border border-[#D4AF37]/35 bg-[#0A0B0F]/80 px-4 py-3 text-sm text-[#FAF6EE] transition hover:border-[#D4AF37] hover:bg-[#D4AF37]/10 disabled:opacity-60"
+                  >
+                    {option}
+                  </button>
+                ))}
+              </div>
+            )}
+            {!reaction && !answerLocked && (
+              <button
+                type="button"
+                onClick={onSkipQuestion}
+                className="mt-3 w-full rounded-xl border border-[#D4AF37]/30 bg-[#0A0B0F]/55 px-4 py-2.5 text-xs text-[#FAF6EE]/75 transition hover:border-[#D4AF37]/55 hover:text-[#FDE68A]"
+              >
+                {translations.pre_reveal_skip_question}
+              </button>
+            )}
+          </>
+        )}
+        <button
+          type="button"
+          onClick={onSkipAll}
+          className="mt-5 block w-full text-center text-[11px] text-[#FAF6EE]/40 underline-offset-4 transition hover:text-[#FAF6EE]/65 hover:underline"
+        >
+          {translations.pre_reveal_skip_all}
+        </button>
+      </div>
+    </>
+  );
+}
+
 export default function App() {
   const { tributeToken, callbackOrderId } = useMemo(() => {
     const params = new URLSearchParams(window.location.search);
@@ -1347,6 +1484,27 @@ export default function App() {
   const [recipientLangPick, setRecipientLangPick] = useState('');
   const activeLang = recipientLangPick || (tributeToken && verifiedTribute?.locale ? verifiedTribute.locale : lang);
   const T = makeT(activeLang);
+  const recipientPreRevealMode =
+    verifiedTribute?.pre_reveal_mode === 'cute' || verifiedTribute?.pre_reveal_mode === 'minimal'
+      ? verifiedTribute.pre_reveal_mode
+      : 'none';
+  const recipientPreRevealLocale = verifiedTribute?.locale || 'en';
+  const recipientPreRevealQuestions = getPreRevealQuestions(
+    verifiedTribute?.relationship,
+    recipientPreRevealLocale,
+    recipientPreRevealMode,
+  );
+  const recipientPreRevealT = makeT(recipientPreRevealLocale);
+  const showRecipientPreReveal = Boolean(
+    tributeToken &&
+      verifiedTribute &&
+      !verifiedTribute.locked &&
+      !vaultOpened &&
+      recipientPreRevealMode !== 'none' &&
+      !isApologyCard(verifiedTribute.occasion, verifiedTribute.secondary_occasion) &&
+      recipientPreRevealQuestions.length > 0 &&
+      !preRevealDismissed,
+  );
   const preRevealQuestions = getPreRevealQuestions(relationship, lang, preRevealMode);
   const preRevealUnavailable =
     preRevealMode !== 'none' &&
@@ -1357,7 +1515,6 @@ export default function App() {
     preRevealQuestions.length > 0 &&
     !preRevealDismissed;
   const activePreRevealQuestion = preRevealQuestions[preRevealQuestionIndex];
-  const activePreRevealResponse = preRevealResponses[preRevealQuestionIndex];
 
   useEffect(
     () => () => {
@@ -1451,7 +1608,7 @@ export default function App() {
     });
   }, []);
 
-  useEffect(() => {
+  const refreshOwnerVault = useCallback(async () => {
     const key = getOwnerKey();
     if (!key) return;
     const origin = `${window.location.origin}${window.location.pathname}`;
@@ -1472,25 +1629,35 @@ export default function App() {
         }).catch(() => {})
       : Promise.resolve();
 
-    claim
-      .then(() => fetch(`${API_URL}/api/vault?key=${encodeURIComponent(key)}`))
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (!data || !Array.isArray(data.items)) return;
-        const items = data.items.map((it) => ({
-          ...it,
-          verified: true,
-          share_url: `${origin}?tribute=${encodeURIComponent(it.token)}`,
-        }));
-        setMintedVault(items);
-        try {
-          localStorage.setItem(VAULT_STORAGE_KEY, JSON.stringify(items));
-        } catch {
-          // ignore quota errors
-        }
-      })
-      .catch(() => {});
+    await claim;
+    const response = await fetch(`${API_URL}/api/vault?key=${encodeURIComponent(key)}`);
+    if (!response.ok) {
+      throw new Error(`Could not refresh the vault (${response.status}).`);
+    }
+    const data = await response.json();
+    if (!Array.isArray(data.items)) return;
+    const items = data.items.map((it) => ({
+      ...it,
+      verified: true,
+      share_url: `${origin}?tribute=${encodeURIComponent(it.token)}`,
+    }));
+    setMintedVault(items);
+    try {
+      localStorage.setItem(VAULT_STORAGE_KEY, JSON.stringify(items));
+    } catch {
+      // Ignore storage quota errors
+    }
   }, []);
+
+  useEffect(() => {
+    refreshOwnerVault().catch((error) => console.warn('Could not load the vault.', error));
+  }, [refreshOwnerVault]);
+
+  useEffect(() => {
+    if (vaultDrawerOpen) {
+      refreshOwnerVault().catch((error) => console.warn('Could not refresh the vault.', error));
+    }
+  }, [refreshOwnerVault, vaultDrawerOpen]);
 
   useEffect(() => {
     // Render free tier cold start ke liye: page khulte hi backend ko jagao
@@ -1775,6 +1942,34 @@ export default function App() {
     setPreRevealDismissed(true);
   };
 
+  const persistRecipientPreRevealResponses = (answers, mood) => {
+    const serial = verifiedTribute?.serial_id;
+    const token = verifiedTribute?.token;
+    if (!serial || !token || recipientPreRevealMode === 'none') return;
+
+    fetch(`${API_URL}/api/tribute/${encodeURIComponent(serial)}/responses`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Tribute-Token': token,
+      },
+      body: JSON.stringify({ answers, mood }),
+    })
+      .then((response) => {
+        if (!response.ok) {
+          throw new Error(`Could not save pre-reveal responses (${response.status}).`);
+        }
+      })
+      .catch((error) => {
+        console.warn('Pre-reveal response submission failed; continuing to the monument.', error);
+      });
+  };
+
+  const skipAllRecipientPreReveal = () => {
+    persistRecipientPreRevealResponses(preRevealResponses, preRevealMood);
+    dismissPreRevealGame();
+  };
+
   const handlePreRevealAnswer = (selectedOption) => {
     if (
       !activePreRevealQuestion ||
@@ -1829,14 +2024,13 @@ export default function App() {
 
   const handlePreRevealMood = (selectedOption, skipped = false) => {
     if (!preRevealMoodOpen || preRevealAnswerLocked || (!selectedOption && !skipped)) return;
-    setPreRevealResponses((responses) => [
-      ...responses,
-      createPreRevealResponse(T.pre_reveal_mood_question, selectedOption, skipped),
-    ]);
     setPreRevealMood(skipped ? null : selectedOption);
     setPreRevealAnswerLocked(true);
     preRevealTimerRef.current = setTimeout(() => {
       preRevealTimerRef.current = null;
+      if (tributeToken) {
+        persistRecipientPreRevealResponses(preRevealResponses, skipped ? null : selectedOption);
+      }
       dismissPreRevealGame();
     }, 550);
   };
@@ -1999,6 +2193,8 @@ export default function App() {
         show_amount: showAmount,
         occasion,
         secondary_occasion: secondaryOccasion || null,
+        pre_reveal_mode: isApologyCard(occasion, secondaryOccasion) ? 'none' : preRevealMode,
+        pre_reveal_responses: null,
         is_live_test: isLiveTest || Boolean(verifyData.is_live_test),
         minted_at: new Date().toISOString(),
       };
@@ -2018,6 +2214,8 @@ export default function App() {
       message,
       showAmount,
       occasion,
+      secondaryOccasion,
+      preRevealMode,
       saveToLocalVault,
     ]
   );
@@ -2061,6 +2259,7 @@ export default function App() {
           occasion,
           secondary_occasion: secondaryOccasion || '',
           locale: lang,
+          pre_reveal_mode: isApologyCard(occasion, secondaryOccasion) ? 'none' : preRevealMode,
           unlock_at: unlockDate,
           owner_key: getOwnerKey(),
           client_request_id: clientRequestId,
@@ -2147,6 +2346,8 @@ export default function App() {
           message: message.trim(),
           amount_usd: enforcedUsd,
           show_amount: showAmount,
+          pre_reveal_mode: isApologyCard(occasion, secondaryOccasion) ? 'none' : preRevealMode,
+          locale: lang,
         }),
       });
       const data = await res.json();
@@ -2515,6 +2716,35 @@ const stripAndCompressImage = (file) =>
       );
     }
     const verifiedSymphony = getSymphonyConfig(verifiedTribute.symphony_id);
+
+    if (!vaultOpened && showRecipientPreReveal) {
+      return (
+        <div className="min-h-[100dvh] bg-[#050507] text-[#FAF6EE] relative overflow-hidden flex items-center justify-center p-4 sm:p-6">
+          <CelestialStageCanvas
+            tier={tierInfo.tier}
+            relationship={verifiedTribute.relationship}
+            recipientName={verifiedTribute.recipient_name}
+            senderName={verifiedTribute.sender_name}
+            burstTrigger={0}
+            showMonogram={false}
+          />
+          <PreRevealExperience
+            questions={recipientPreRevealQuestions}
+            questionIndex={preRevealQuestionIndex}
+            reaction={preRevealReaction}
+            answerLocked={preRevealAnswerLocked}
+            responses={preRevealResponses}
+            moodOpen={preRevealMoodOpen}
+            mood={preRevealMood}
+            translations={recipientPreRevealT}
+            onAnswer={handlePreRevealAnswer}
+            onSkipQuestion={skipPreRevealQuestion}
+            onSkipAll={skipAllRecipientPreReveal}
+            onMood={handlePreRevealMood}
+          />
+        </div>
+      );
+    }
 
     if (!vaultOpened) {
       return (
@@ -3650,60 +3880,99 @@ const stripAndCompressImage = (file) =>
               </div>
             ) : (
               <div className="flex-1 overflow-y-auto space-y-3 pr-1">
-                {mintedVault.map((item) => (
-                  <div
-                    key={item.token}
-                    className="rounded-2xl border border-[#D4AF37]/30 bg-[#07080B] p-4 flex flex-col gap-2.5"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <span className="text-[10px] tracking-[0.2em] text-[#D4AF37] uppercase font-semibold">
-                          Serial #{item.serial_id} • {formatUsd(item.amount_usd)}
-                        </span>
-                        <h4 className="text-base font-serif text-[#FAF6EE]">
-                          For {item.recipient_name}{' '}
-                          <span className="text-xs text-[#FAF6EE]/60 font-sans">({item.relationship})</span>
-                        </h4>
-                      </div>
-                      <a
-                        href={item.share_url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="px-3 py-1.5 rounded-lg bg-[#D4AF37] text-[#050507] text-xs font-bold hover:bg-[#E5C158] transition shrink-0"
-                      >
-                        Open Vault
-                      </a>
-                    </div>
+                {mintedVault.map((item) => {
+                  const preRevealData = item.pre_reveal_responses;
+                  const preRevealAnswers = Array.isArray(preRevealData?.answers)
+                    ? preRevealData.answers
+                    : [];
+                  const hasPreRevealReplies =
+                    preRevealAnswers.length > 0 ||
+                    (typeof preRevealData?.mood === 'string' && preRevealData.mood.length > 0);
 
-                    {item.reply && <p className="text-xs text-emerald-300">Recipient replied: {item.reply}</p>}
-                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#D4AF37]/15">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSettledData(item);
-                          setVaultDrawerOpen(false);
-                        }}
-                        className="px-2.5 py-1.5 rounded-lg border border-[#D4AF37]/35 bg-[#11131B] text-[#FDE68A] text-[11px] font-medium hover:border-[#D4AF37] cursor-pointer"
-                      >
-                        View Invite &amp; Share
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDownloadKeepsake({ ...item, verified: true }, 'certificate')}
-                        className="px-2.5 py-1.5 rounded-lg border border-[#D4AF37]/30 bg-[#0C0D12] text-[#FAF6EE]/85 text-[11px] hover:border-[#D4AF37] cursor-pointer"
-                      >
-                        24K QR PNG
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDownloadKeepsake({ ...item, verified: true }, 'story')}
-                        className="px-2.5 py-1.5 rounded-lg border border-[#D4AF37]/30 bg-[#0C0D12] text-[#FAF6EE]/85 text-[11px] hover:border-[#D4AF37] cursor-pointer"
-                      >
-                        9:16 Story PNG
-                      </button>
+                  return (
+                    <div
+                      key={item.token}
+                      className="rounded-2xl border border-[#D4AF37]/30 bg-[#07080B] p-4 flex flex-col gap-2.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <span className="text-[10px] tracking-[0.2em] text-[#D4AF37] uppercase font-semibold">
+                            Serial #{item.serial_id} • {formatUsd(item.amount_usd)}
+                          </span>
+                          <h4 className="text-base font-serif text-[#FAF6EE]">
+                            For {item.recipient_name}{' '}
+                            <span className="text-xs text-[#FAF6EE]/60 font-sans">({item.relationship})</span>
+                          </h4>
+                        </div>
+                        <a
+                          href={item.share_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="px-3 py-1.5 rounded-lg bg-[#D4AF37] text-[#050507] text-xs font-bold hover:bg-[#E5C158] transition shrink-0"
+                        >
+                          Open Vault
+                        </a>
+                      </div>
+
+                      {item.reply && <p className="text-xs text-emerald-300">Recipient replied: {item.reply}</p>}
+                      {(item.pre_reveal_mode || 'none') !== 'none' && (
+                        <details className="rounded-xl border border-[#D4AF37]/20 bg-[#050507]/55 px-3 py-2">
+                          <summary className="cursor-pointer text-xs font-medium text-[#FDE68A] marker:text-[#D4AF37]">
+                            {T.their_replies}
+                          </summary>
+                          <div className="mt-3 space-y-2 border-t border-[#D4AF37]/15 pt-2.5">
+                            {hasPreRevealReplies ? (
+                              <>
+                                {preRevealAnswers.map((answer, index) => (
+                                  <div key={`${index}-${answer.question}`} className="text-xs">
+                                    <p className="text-[#FAF6EE]/75">{answer.question}</p>
+                                    <p className="mt-0.5 text-[#FDE68A]">
+                                      {answer.skipped ? T.skipped : answer.selectedOption || T.skipped}
+                                    </p>
+                                  </div>
+                                ))}
+                                {preRevealData?.mood && (
+                                  <p className="text-xs text-[#FAF6EE]/80">
+                                    <span className="text-[#D4AF37]">{T.final_mood}: </span>
+                                    {preRevealData.mood}
+                                  </p>
+                                )}
+                              </>
+                            ) : (
+                              <p className="text-xs text-[#FAF6EE]/50">{T.waiting_for_replies}</p>
+                            )}
+                          </div>
+                        </details>
+                      )}
+                      <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#D4AF37]/15">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSettledData(item);
+                            setVaultDrawerOpen(false);
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg border border-[#D4AF37]/35 bg-[#11131B] text-[#FDE68A] text-[11px] font-medium hover:border-[#D4AF37] cursor-pointer"
+                        >
+                          View Invite &amp; Share
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadKeepsake({ ...item, verified: true }, 'certificate')}
+                          className="px-2.5 py-1.5 rounded-lg border border-[#D4AF37]/30 bg-[#0C0D12] text-[#FAF6EE]/85 text-[11px] hover:border-[#D4AF37] cursor-pointer"
+                        >
+                          24K QR PNG
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadKeepsake({ ...item, verified: true }, 'story')}
+                          className="px-2.5 py-1.5 rounded-lg border border-[#D4AF37]/30 bg-[#0C0D12] text-[#FAF6EE]/85 text-[11px] hover:border-[#D4AF37] cursor-pointer"
+                        >
+                          9:16 Story PNG
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -3718,16 +3987,6 @@ const stripAndCompressImage = (file) =>
             background: `radial-gradient(circle at center, ${activeRelTheme.skyCenter}CC 0%, rgba(2,2,4,0.92) 100%)`,
           }}
         >
-          <style>{`
-            @keyframes preRevealFloat {
-              0%, 100% { transform: translateY(0); opacity: 0.55; }
-              50% { transform: translateY(-7px); opacity: 1; }
-            }
-            .pre-reveal-float { animation: preRevealFloat 2.4s ease-in-out infinite; }
-            @media (prefers-reduced-motion: reduce) {
-              .pre-reveal-float { animation: none; }
-            }
-          `}</style>
           <div className="max-w-xl w-full max-h-[92dvh] flex flex-col rounded-3xl border border-[#D4AF37]/50 bg-[#08090D] overflow-hidden relative shadow-[0_0_100px_rgba(212,175,55,0.25)]">
             <div className="px-4 sm:px-5 py-3 border-b border-[#D4AF37]/25 bg-[#0D0E14] flex items-center justify-between shrink-0">
               <span className="inline-flex items-center gap-1.5 text-[10px] sm:text-[11px] font-semibold tracking-wider text-amber-300 uppercase">
@@ -3770,110 +4029,20 @@ const stripAndCompressImage = (file) =>
 
               {!previewSealBroken ? (
                 showPreRevealGame ? (
-                  <div className="relative z-10 max-w-md w-full rounded-2xl border border-[#D4AF37]/45 bg-[#050507]/75 backdrop-blur-md p-6 sm:p-8 text-left shadow-[0_16px_50px_rgba(0,0,0,0.4)]">
-                    <span
-                      className="pre-reveal-float absolute right-7 top-6 text-lg text-[#FDE68A]"
-                      aria-hidden="true"
-                    >
-                      {preRevealMoodOpen ? '✨' : activePreRevealQuestion?.accentEmoji}
-                    </span>
-                    <span
-                      className="pre-reveal-float absolute left-7 top-12 text-xs text-[#D4AF37]/80"
-                      style={{ animationDelay: '0.5s' }}
-                      aria-hidden="true"
-                    >
-                      ✦
-                    </span>
-                    {preRevealMoodOpen ? (
-                      <>
-                        <h3 className="min-h-20 pr-5 font-serif text-xl leading-relaxed text-[#FAF6EE] [text-shadow:0_2px_12px_rgba(0,0,0,0.9)]">
-                          {T.pre_reveal_mood_question}
-                        </h3>
-                        <div className="mt-6 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                          {T.pre_reveal_mood_options.map((option) => (
-                            <button
-                              key={option}
-                              type="button"
-                              aria-pressed={preRevealMood === option}
-                              onClick={() => handlePreRevealMood(option)}
-                              disabled={preRevealAnswerLocked}
-                              className={`rounded-xl border px-4 py-3 text-sm transition disabled:opacity-60 ${
-                                preRevealMood === option
-                                  ? 'border-[#D4AF37]/80 bg-[#D4AF37]/15 text-[#FDE68A]'
-                                  : 'border-[#D4AF37]/35 bg-[#0A0B0F]/80 text-[#FAF6EE] hover:border-[#D4AF37] hover:bg-[#D4AF37]/10'
-                              }`}
-                            >
-                              {option}
-                            </button>
-                          ))}
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handlePreRevealMood(null, true)}
-                          disabled={preRevealAnswerLocked}
-                          className="mt-4 w-full rounded-xl border border-[#D4AF37]/25 bg-[#0A0B0F]/45 px-4 py-2.5 text-xs text-[#FAF6EE]/70 transition hover:border-[#D4AF37]/45 hover:text-[#FDE68A] disabled:opacity-60"
-                        >
-                          {T.pre_reveal_skip_question}
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        <p className="mb-5 text-[10px] uppercase tracking-[0.2em] text-[#D4AF37]">
-                          {T.pre_reveal_progress
-                            .replace('{current}', String(preRevealQuestionIndex + 1))
-                            .replace('{total}', String(preRevealQuestions.length))}
-                        </p>
-                        <h3 className="min-h-20 pr-5 font-serif text-xl leading-relaxed text-[#FAF6EE] [text-shadow:0_2px_12px_rgba(0,0,0,0.9)]">
-                          {activePreRevealQuestion.question}
-                        </h3>
-                        {preRevealReaction && (
-                          <p
-                            className="mt-5 min-h-12 rounded-xl border border-[#D4AF37]/20 bg-[#D4AF37]/5 px-4 py-3 text-center font-serif text-sm italic text-[#FDE68A]"
-                            role="status"
-                            aria-live="polite"
-                          >
-                            {preRevealReaction}
-                            {activePreRevealResponse?.selectedOption && (
-                              <span className="mt-1 block font-sans text-[11px] not-italic text-[#FAF6EE]/65">
-                                {activePreRevealResponse.selectedOption}
-                              </span>
-                            )}
-                          </p>
-                        )}
-                        {!preRevealReaction && (
-                          <div className="mt-6 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                            {activePreRevealQuestion.options.map((option) => (
-                              <button
-                                key={option}
-                                type="button"
-                                onClick={() => handlePreRevealAnswer(option)}
-                                disabled={preRevealAnswerLocked}
-                                className="rounded-xl border border-[#D4AF37]/35 bg-[#0A0B0F]/80 px-4 py-3 text-sm text-[#FAF6EE] transition hover:border-[#D4AF37] hover:bg-[#D4AF37]/10 disabled:opacity-60"
-                              >
-                                {option}
-                              </button>
-                            ))}
-                          </div>
-                        )}
-                        {!preRevealReaction && !preRevealAnswerLocked && (
-                          <button
-                            type="button"
-                            onClick={skipPreRevealQuestion}
-                            className="mt-3 w-full rounded-xl border border-[#D4AF37]/30 bg-[#0A0B0F]/55 px-4 py-2.5 text-xs text-[#FAF6EE]/75 transition hover:border-[#D4AF37]/55 hover:text-[#FDE68A]"
-                          >
-                            {T.pre_reveal_skip_question}
-                          </button>
-                        )}
-                      </>
-                    )}
-                    <button
-                      type="button"
-                      onClick={dismissPreRevealGame}
-                      className="mt-5 block w-full text-center text-[11px] text-[#FAF6EE]/40 underline-offset-4 transition hover:text-[#FAF6EE]/65 hover:underline"
-                    >
-                      {T.pre_reveal_skip_all}
-                    </button>
-                  </div>
+                  <PreRevealExperience
+                    questions={preRevealQuestions}
+                    questionIndex={preRevealQuestionIndex}
+                    reaction={preRevealReaction}
+                    answerLocked={preRevealAnswerLocked}
+                    responses={preRevealResponses}
+                    moodOpen={preRevealMoodOpen}
+                    mood={preRevealMood}
+                    translations={T}
+                    onAnswer={handlePreRevealAnswer}
+                    onSkipQuestion={skipPreRevealQuestion}
+                    onSkipAll={dismissPreRevealGame}
+                    onMood={handlePreRevealMood}
+                  />
                 ) : (
                 <div className="relative z-10 max-w-md w-full rounded-2xl border border-[#D4AF37]/45 bg-[#0A0B0F]/34 backdrop-blur-[5px] p-5 sm:p-7">
                   <EtoileBrandLogo size={46} className="mx-auto mb-3" />

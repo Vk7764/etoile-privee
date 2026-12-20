@@ -15,7 +15,7 @@ import urllib.error
 import random
 import re
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Literal, Optional
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
@@ -154,7 +154,9 @@ CREATE TABLE IF NOT EXISTS tributes (
     razorpay_payment_id TEXT,
     status TEXT NOT NULL DEFAULT 'PENDING',
     created_at TEXT NOT NULL,
-    verified_at TEXT
+    verified_at TEXT,
+    pre_reveal_mode TEXT NOT NULL DEFAULT 'none',
+    pre_reveal_responses TEXT
 )
 """
 
@@ -195,6 +197,8 @@ def init_db():
             db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS photo_url TEXT")
             db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS audio_url TEXT")
             db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS secondary_occasion TEXT")
+            db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS pre_reveal_mode TEXT NOT NULL DEFAULT 'none'")
+            db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS pre_reveal_responses TEXT")
             db_execute(conn, REPLIES_TABLE_SQL)
             db_execute(conn, IDEMPOTENCY_TABLE_SQL)
         return
@@ -226,6 +230,8 @@ def init_db():
             "status",
             "created_at",
             "verified_at",
+            "pre_reveal_mode",
+            "pre_reveal_responses",
         }
 
         # Detect any old NOT NULL columns (like charged_currency) and rebuild cleanly
@@ -267,6 +273,8 @@ def init_db():
             ("photo_url", "TEXT"),
             ("audio_url", "TEXT"),
             ("secondary_occasion", "TEXT"),
+            ("pre_reveal_mode", "TEXT NOT NULL DEFAULT 'none'"),
+            ("pre_reveal_responses", "TEXT"),
         ]
         conn.execute(REPLIES_TABLE_SQL)
         conn.execute(IDEMPOTENCY_TABLE_SQL)
@@ -307,6 +315,18 @@ class CreateOrderRequest(BaseModel):
     secondary_occasion: Optional[str] = Field(default="", max_length=40)
     locale: Optional[str] = Field(default="en", max_length=12)
     unlock_at: Optional[str] = Field(default="", max_length=10)
+    pre_reveal_mode: Literal["none", "cute", "minimal"] = "none"
+
+
+class PreRevealAnswer(BaseModel):
+    question: str = Field(..., min_length=1, max_length=300)
+    selectedOption: Optional[str] = Field(default=None, max_length=120)
+    skipped: bool
+
+
+class PreRevealResponsesRequest(BaseModel):
+    answers: list[PreRevealAnswer] = Field(default_factory=list, max_length=10)
+    mood: Optional[str] = Field(default=None, max_length=120)
 
 
 def _ist_today() -> str:
@@ -333,6 +353,17 @@ ALLOWED_LOCALES = {"en", "hi", "hi-Latn", "es", "fr"}
 def _clean_locale(value: Optional[str]) -> str:
     v = (value or "en").strip()
     return v if v in ALLOWED_LOCALES else "en"
+
+
+def _parse_pre_reveal_responses(value):
+    if not value:
+        return None
+    try:
+        parsed = json.loads(value)
+    except (TypeError, json.JSONDecodeError) as exc:
+        print(f"[pre_reveal] invalid stored response JSON: {exc}", flush=True)
+        return None
+    return parsed if isinstance(parsed, dict) else None
 
 
 ALLOWED_OCCASIONS = {
@@ -556,11 +587,11 @@ def create_tribute_order(payload: CreateOrderRequest):
                 conn,
                 """
                 INSERT INTO tributes (
-                    token, serial_id, recipient_name, sender_name, relationship,
+                    token, serial_id, recipient_name, sender_name, relationship, pre_reveal_mode,
                     nickname, dedication_date, star_alignment, symphony_id,
                     memory_note, message, amount_usd, amount_subunits,
                     currency, show_amount, gateway, razorpay_order_id, status, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)
                 """,
                 (
                     token,
@@ -568,6 +599,7 @@ def create_tribute_order(payload: CreateOrderRequest):
                     payload.recipient_name,
                     payload.sender_name,
                     payload.relationship,
+                    payload.pre_reveal_mode,
                     payload.nickname or "",
                     payload.dedication_date or "December 25, 2026",
                     payload.star_alignment or "Lyra • Vega Zenith",
@@ -701,12 +733,12 @@ def simulate_localhost_order(payload: CreateOrderRequest, request: Request):
             conn,
             """
             INSERT INTO tributes (
-                token, serial_id, recipient_name, sender_name, relationship,
+                token, serial_id, recipient_name, sender_name, relationship, pre_reveal_mode, locale,
                 nickname, dedication_date, star_alignment, symphony_id,
                 memory_note, message, amount_usd, amount_subunits,
                 currency, show_amount, gateway, razorpay_order_id, razorpay_payment_id,
                 status, created_at, verified_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'localhost_sim', ?, ?, 'VERIFIED', ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'localhost_sim', ?, ?, 'VERIFIED', ?, ?)
             """,
             (
                 token,
@@ -714,6 +746,8 @@ def simulate_localhost_order(payload: CreateOrderRequest, request: Request):
                 payload.recipient_name,
                 payload.sender_name,
                 payload.relationship,
+                payload.pre_reveal_mode,
+                _clean_locale(payload.locale),
                 payload.nickname or "",
                 payload.dedication_date or "December 25, 2026",
                 payload.star_alignment or "Lyra • Vega Zenith",
@@ -764,6 +798,8 @@ def get_verified_tribute(token: str):
             "occasion": row["occasion"] or "christmas",
             "secondary_occasion": row["secondary_occasion"] or None,
             "locale": row["locale"] or "en",
+            "pre_reveal_mode": row["pre_reveal_mode"] or "none",
+            "pre_reveal_responses": _parse_pre_reveal_responses(row["pre_reveal_responses"]),
             "amount_usd": row["amount_usd"],
             "show_amount": False,
             "is_live_test": (row["amount_subunits"] == 100 and row["currency"] == "INR"),
@@ -796,8 +832,55 @@ def get_verified_tribute(token: str):
         "occasion": row["occasion"] or "christmas",
         "secondary_occasion": row["secondary_occasion"] or None,
         "locale": row["locale"] or "en",
+        "pre_reveal_mode": row["pre_reveal_mode"] or "none",
+        "pre_reveal_responses": _parse_pre_reveal_responses(row["pre_reveal_responses"]),
         "is_live_test": (row["amount_subunits"] == 100 and row["currency"] == "INR"),
     }
+
+
+@app.post("/api/tribute/{serial}/responses")
+def submit_pre_reveal_responses(serial: str, payload: PreRevealResponsesRequest, request: Request):
+    with db_session() as conn:
+        row = db_fetchone(
+            conn,
+            "SELECT token, status, pre_reveal_mode FROM tributes WHERE serial_id = ?",
+            (serial,),
+        )
+        if not row:
+            raise HTTPException(status_code=404, detail="Tribute record not found.")
+
+        link_token = request.headers.get("x-tribute-token", "").strip()
+        if not link_token or not hmac.compare_digest(link_token, row["token"]):
+            raise HTTPException(status_code=403, detail="Invalid tribute link token.")
+        if row["status"] != "VERIFIED":
+            raise HTTPException(status_code=403, detail="This tribute has not been settled yet.")
+        if (row["pre_reveal_mode"] or "none") == "none":
+            raise HTTPException(status_code=409, detail="Pre-reveal questions are not enabled for this tribute.")
+
+        answers = []
+        for answer in payload.answers:
+            if not answer.skipped and not answer.selectedOption:
+                raise HTTPException(status_code=422, detail="Answered questions require a selected option.")
+            answers.append(
+                {
+                    "question": answer.question,
+                    "selectedOption": None if answer.skipped else answer.selectedOption,
+                    "skipped": answer.skipped,
+                }
+            )
+
+        responses_json = json.dumps(
+            {"answers": answers, "mood": payload.mood},
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+        db_execute(
+            conn,
+            "UPDATE tributes SET pre_reveal_responses = ? WHERE serial_id = ?",
+            (responses_json, serial),
+        )
+
+    return {"ok": True}
 
 
 def _get_reply(token: str):
@@ -1754,7 +1837,8 @@ def list_owner_tributes(key: str):
     sql = (
         "SELECT token, serial_id, recipient_name, sender_name, relationship, nickname, "
         "dedication_date, star_alignment, symphony_id, memory_note, message, "
-        "amount_usd, amount_subunits, currency, show_amount, verified_at, occasion, photo_url, audio_url, unlock_at, secondary_occasion "
+        "amount_usd, amount_subunits, currency, show_amount, verified_at, occasion, photo_url, audio_url, unlock_at, secondary_occasion, "
+        "pre_reveal_mode, pre_reveal_responses "
         "FROM tributes WHERE owner_hash = ? AND status = 'VERIFIED' "
         "ORDER BY verified_at DESC LIMIT 50"
     )
@@ -1771,6 +1855,8 @@ def list_owner_tributes(key: str):
         d = dict(r)
         d["show_amount"] = bool(d["show_amount"])
         d["is_live_test"] = d["amount_subunits"] == 100 and d["currency"] == "INR"
+        d["pre_reveal_mode"] = d.get("pre_reveal_mode") or "none"
+        d["pre_reveal_responses"] = _parse_pre_reveal_responses(d.get("pre_reveal_responses"))
         d.pop("amount_subunits", None)
         d.pop("currency", None)
         items.append(d)
