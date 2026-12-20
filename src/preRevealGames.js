@@ -5,6 +5,14 @@ const question = (text, options, accentEmoji, reactionText) => ({
   reactionText,
 });
 
+export function createPreRevealResponse(question, selectedOption = null, skipped = false) {
+  return {
+    question,
+    selectedOption: skipped ? null : selectedOption,
+    skipped,
+  };
+}
+
 export const PRE_REVEAL_GAMES = {
   'Lover / Soulmate': {
     en: {
