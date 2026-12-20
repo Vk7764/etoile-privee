@@ -41,6 +41,7 @@ import {
 } from 'lucide-react';
 import { OCCASIONS, getOccasion, getTributeMessages } from './occasions.js';
 import { getRevealConfig } from './reveals.js';
+import { getPreRevealQuestions } from './preRevealGames.js';
 import { makeT, LANGUAGES, detectLang, MEMORY_PREFIX, occasionLabel, relationshipLabel, greetingFor, occasionBadge, occasionInviteTitle } from './i18n.js';
 
 const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/$/, '');
@@ -1314,6 +1315,13 @@ export default function App() {
   const [cardTilt, setCardTilt] = useState({ rx: 0, ry: 0, gx: 50, gy: 50 });
   const [previewUnboxingOpen, setPreviewUnboxingOpen] = useState(false);
   const [previewSealBroken, setPreviewSealBroken] = useState(false);
+  const [preRevealMode, setPreRevealMode] = useState('none');
+  const [preRevealQuestionIndex, setPreRevealQuestionIndex] = useState(0);
+  const [preRevealReaction, setPreRevealReaction] = useState('');
+  const [preRevealAnswerLocked, setPreRevealAnswerLocked] = useState(false);
+  const [preRevealReadyToContinue, setPreRevealReadyToContinue] = useState(false);
+  const [preRevealDismissed, setPreRevealDismissed] = useState(false);
+  const preRevealTimerRef = useRef(null);
 
   const [processingPayment, setProcessingPayment] = useState(false);
   const [processingLiveTest, setProcessingLiveTest] = useState(false);
@@ -1337,6 +1345,23 @@ export default function App() {
   const [recipientLangPick, setRecipientLangPick] = useState('');
   const activeLang = recipientLangPick || (tributeToken && verifiedTribute?.locale ? verifiedTribute.locale : lang);
   const T = makeT(activeLang);
+  const preRevealQuestions = getPreRevealQuestions(relationship, lang, preRevealMode);
+  const preRevealUnavailable =
+    preRevealMode !== 'none' &&
+    (isApologyCard(occasion, secondaryOccasion) || preRevealQuestions.length === 0);
+  const showPreRevealGame =
+    preRevealMode !== 'none' &&
+    !isApologyCard(occasion, secondaryOccasion) &&
+    preRevealQuestions.length > 0 &&
+    !preRevealDismissed;
+  const activePreRevealQuestion = preRevealQuestions[preRevealQuestionIndex];
+
+  useEffect(
+    () => () => {
+      if (preRevealTimerRef.current !== null) clearTimeout(preRevealTimerRef.current);
+    },
+    [],
+  );
 
   const clockOccasion = (tributeToken && verifiedTribute ? verifiedTribute.occasion : occasion) || 'christmas';
   const xmasClock = useMemo(() => {
@@ -1734,6 +1759,32 @@ export default function App() {
   const handleSelectSecondary = (occId) => {
     if (occId === occasion) return;
     setSecondaryOccasion((prev) => (prev === occId ? '' : occId));
+  };
+
+  const dismissPreRevealGame = () => {
+    if (preRevealTimerRef.current !== null) {
+      clearTimeout(preRevealTimerRef.current);
+      preRevealTimerRef.current = null;
+    }
+    setPreRevealReaction('');
+    setPreRevealAnswerLocked(false);
+    setPreRevealDismissed(true);
+  };
+
+  const handlePreRevealAnswer = () => {
+    if (!activePreRevealQuestion || preRevealAnswerLocked || preRevealReadyToContinue) return;
+    setPreRevealAnswerLocked(true);
+    setPreRevealReaction(activePreRevealQuestion.reactionText);
+    preRevealTimerRef.current = setTimeout(() => {
+      preRevealTimerRef.current = null;
+      setPreRevealAnswerLocked(false);
+      if (preRevealQuestionIndex + 1 >= preRevealQuestions.length) {
+        setPreRevealReadyToContinue(true);
+      } else {
+        setPreRevealReaction('');
+        setPreRevealQuestionIndex((index) => index + 1);
+      }
+    }, 1100);
   };
 
   const handleComposePoetic = async () => {
@@ -2731,6 +2782,15 @@ const stripAndCompressImage = (file) =>
             <button
               type="button"
               onClick={() => {
+                if (preRevealTimerRef.current !== null) {
+                  clearTimeout(preRevealTimerRef.current);
+                  preRevealTimerRef.current = null;
+                }
+                setPreRevealQuestionIndex(0);
+                setPreRevealReaction('');
+                setPreRevealAnswerLocked(false);
+                setPreRevealReadyToContinue(false);
+                setPreRevealDismissed(false);
                 setPreviewSealBroken(false);
                 setPreviewUnboxingOpen(true);
               }}
@@ -2976,6 +3036,51 @@ const stripAndCompressImage = (file) =>
                     {relationshipLabel(arch.id, lang)}
                   </button>
                 ))}
+              </div>
+
+              <div className="mb-4 rounded-xl border border-[#D4AF37]/20 bg-[#07080B]/70 p-3">
+                <label className="flex items-center gap-2 text-xs text-[#FAF6EE]/80 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={preRevealMode !== 'none'}
+                    onChange={(event) => setPreRevealMode(event.target.checked ? 'cute' : 'none')}
+                    className="accent-[#D4AF37]"
+                  />
+                  <span>{T.pre_reveal_toggle}</span>
+                </label>
+                {preRevealMode !== 'none' && (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      aria-pressed={preRevealMode === 'cute'}
+                      onClick={() => setPreRevealMode('cute')}
+                      className={`rounded-lg border px-3 py-1.5 text-[11px] transition ${
+                        preRevealMode === 'cute'
+                          ? 'border-rose-300/70 bg-rose-300/10 text-rose-100'
+                          : 'border-[#FAF6EE]/15 text-[#FAF6EE]/65'
+                      }`}
+                    >
+                      {T.pre_reveal_cute}
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={preRevealMode === 'minimal'}
+                      onClick={() => setPreRevealMode('minimal')}
+                      className={`rounded-lg border px-3 py-1.5 text-[11px] transition ${
+                        preRevealMode === 'minimal'
+                          ? 'border-[#D4AF37]/70 bg-[#D4AF37]/10 text-[#FDE68A]'
+                          : 'border-[#FAF6EE]/15 text-[#FAF6EE]/65'
+                      }`}
+                    >
+                      {T.pre_reveal_minimal}
+                    </button>
+                  </div>
+                )}
+                {preRevealUnavailable && (
+                  <p className="mt-2 text-[10px] leading-relaxed text-[#FAF6EE]/50">
+                    {T.pre_reveal_unavailable}
+                  </p>
+                )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
@@ -3532,6 +3637,16 @@ const stripAndCompressImage = (file) =>
             background: `radial-gradient(circle at center, ${activeRelTheme.skyCenter}CC 0%, rgba(2,2,4,0.92) 100%)`,
           }}
         >
+          <style>{`
+            @keyframes preRevealFloat {
+              0%, 100% { transform: translateY(0); opacity: 0.55; }
+              50% { transform: translateY(-7px); opacity: 1; }
+            }
+            .pre-reveal-float { animation: preRevealFloat 2.4s ease-in-out infinite; }
+            @media (prefers-reduced-motion: reduce) {
+              .pre-reveal-float { animation: none; }
+            }
+          `}</style>
           <div className="max-w-xl w-full max-h-[92dvh] flex flex-col rounded-3xl border border-[#D4AF37]/50 bg-[#08090D] overflow-hidden relative shadow-[0_0_100px_rgba(212,175,55,0.25)]">
             <div className="px-4 sm:px-5 py-3 border-b border-[#D4AF37]/25 bg-[#0D0E14] flex items-center justify-between shrink-0">
               <span className="inline-flex items-center gap-1.5 text-[10px] sm:text-[11px] font-semibold tracking-wider text-amber-300 uppercase">
@@ -3551,6 +3666,7 @@ const stripAndCompressImage = (file) =>
                   type="button"
                   onClick={() => {
                     stopSymphony();
+                    dismissPreRevealGame();
                     setPreviewUnboxingOpen(false);
                   }}
                   className="p-1.5 rounded-full text-[#FAF6EE]/70 hover:text-[#FAF6EE] cursor-pointer touch-manipulation"
@@ -3572,6 +3688,71 @@ const stripAndCompressImage = (file) =>
               />
 
               {!previewSealBroken ? (
+                showPreRevealGame ? (
+                  <div className="relative z-10 max-w-md w-full rounded-2xl border border-[#D4AF37]/45 bg-[#050507]/75 backdrop-blur-md p-6 sm:p-8 text-left shadow-[0_16px_50px_rgba(0,0,0,0.4)]">
+                    <span
+                      className="pre-reveal-float absolute right-7 top-6 text-lg text-[#FDE68A]"
+                      aria-hidden="true"
+                    >
+                      {activePreRevealQuestion.accentEmoji}
+                    </span>
+                    <span
+                      className="pre-reveal-float absolute left-7 top-12 text-xs text-[#D4AF37]/80"
+                      style={{ animationDelay: '0.5s' }}
+                      aria-hidden="true"
+                    >
+                      ✦
+                    </span>
+                    <p className="mb-5 text-[10px] uppercase tracking-[0.2em] text-[#D4AF37]">
+                      {T.pre_reveal_progress
+                        .replace('{current}', String(preRevealQuestionIndex + 1))
+                        .replace('{total}', String(preRevealQuestions.length))}
+                    </p>
+                    <h3 className="min-h-20 pr-5 font-serif text-xl leading-relaxed text-[#FAF6EE] [text-shadow:0_2px_12px_rgba(0,0,0,0.9)]">
+                      {activePreRevealQuestion.question}
+                    </h3>
+                    {preRevealReaction && (
+                      <p
+                        className="mt-5 min-h-12 rounded-xl border border-[#D4AF37]/20 bg-[#D4AF37]/5 px-4 py-3 text-center font-serif text-sm italic text-[#FDE68A]"
+                        role="status"
+                        aria-live="polite"
+                      >
+                        {preRevealReaction}
+                      </p>
+                    )}
+                    {!preRevealReaction && !preRevealReadyToContinue && (
+                      <div className="mt-6 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        {activePreRevealQuestion.options.map((option) => (
+                          <button
+                            key={option}
+                            type="button"
+                            onClick={handlePreRevealAnswer}
+                            disabled={preRevealAnswerLocked}
+                            className="rounded-xl border border-[#D4AF37]/35 bg-[#0A0B0F]/80 px-4 py-3 text-sm text-[#FAF6EE] transition hover:border-[#D4AF37] hover:bg-[#D4AF37]/10 disabled:opacity-60"
+                          >
+                            {option}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {preRevealReadyToContinue && (
+                      <button
+                        type="button"
+                        onClick={dismissPreRevealGame}
+                        className="mt-6 w-full rounded-xl border border-[#D4AF37]/55 bg-[#D4AF37]/10 px-4 py-3 text-sm font-medium text-[#FDE68A] transition hover:bg-[#D4AF37]/20"
+                      >
+                        {T.pre_reveal_continue}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={dismissPreRevealGame}
+                      className="mt-5 block w-full text-center text-xs text-[#FAF6EE]/50 underline-offset-4 transition hover:text-[#FDE68A] hover:underline"
+                    >
+                      {T.pre_reveal_skip}
+                    </button>
+                  </div>
+                ) : (
                 <div className="relative z-10 max-w-md w-full rounded-2xl border border-[#D4AF37]/45 bg-[#0A0B0F]/34 backdrop-blur-[5px] p-5 sm:p-7">
                   <EtoileBrandLogo size={46} className="mx-auto mb-3" />
                   <p className="text-[10px] tracking-[0.2em] text-[#FDE68A] uppercase mb-1 [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]">
@@ -3613,6 +3794,7 @@ const stripAndCompressImage = (file) =>
                     Experience how {recipientName || 'your recipient'} unveils your early Christmas tribute.
                   </p>
                 </div>
+                )
               ) : (
                 <div className="relative z-10 max-w-md w-full rounded-2xl border border-[#D4AF37]/45 bg-[#07080C]/28 backdrop-blur-[5px] p-5 sm:p-7">
                   <div className="flex items-center justify-center gap-2 mb-2">
