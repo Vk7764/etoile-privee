@@ -309,6 +309,34 @@ function softGreeting(locale, primary, secondary) {
   return isApologyCard(primary, secondary) ? secUi(locale).sorryGreeting : null;
 }
 
+function dualOccasionCopy(locale, primary, secondary) {
+  const primaryLabel = occasionLabel(primary, locale);
+  const secondaryLabel = occasionLabel(secondary, locale);
+  const copy = {
+    en: {
+      letter: `This tribute celebrates ${primaryLabel} and ${secondaryLabel} together.`,
+      early: `I couldn't wait to celebrate ${primaryLabel} with you, and I wanted to make ${secondaryLabel} special too.`,
+    },
+    hi: {
+      letter: `यह ट्रिब्यूट ${primaryLabel} और ${secondaryLabel}—दोनों की खुशी साथ मनाता है।`,
+      early: `दिल चाहता था कि ${primaryLabel} की खुशी अभी आपके साथ बाँटूँ—और ${secondaryLabel} को भी खास बनाऊँ।`,
+    },
+    'hi-Latn': {
+      letter: `Yeh tribute ${primaryLabel} aur ${secondaryLabel} dono ki khushi saath manata hai.`,
+      early: `Dil chahta tha ki ${primaryLabel} ki khushi abhi aapke saath baantun—aur ${secondaryLabel} ko bhi khaas banaun.`,
+    },
+    es: {
+      letter: `Este homenaje celebra contigo ${primaryLabel} y ${secondaryLabel}.`,
+      early: `No quise esperar para celebrar ${primaryLabel} contigo; también quería hacer especial ${secondaryLabel}.`,
+    },
+    fr: {
+      letter: `Cet hommage célèbre avec vous ${primaryLabel} et ${secondaryLabel}.`,
+      early: `Je ne voulais pas attendre pour célébrer ${primaryLabel} avec vous ; je voulais aussi célébrer ${secondaryLabel}.`,
+    },
+  };
+  return copy[locale] || copy.en;
+}
+
 function getRelationshipTheme(rel) {
   return RELATIONSHIP_THEMES[rel] || RELATIONSHIP_THEMES['Lover / Soulmate'];
 }
@@ -2810,13 +2838,22 @@ const stripAndCompressImage = (file) =>
 
                   {xmasClock.isBefore && (
                     <p className="text-[11px] italic font-serif text-[#FDE68A]/95 bg-[#050507]/45 border border-[#D4AF37]/30 rounded-xl px-3 py-2 my-3 [text-shadow:0_1px_6px_rgba(0,0,0,0.95)]">
-                      “{isApologyCard(occasion, secondaryOccasion) ? T.sorry_early_note : activeRelTheme.earlyExcitement}”
+                      “{isApologyCard(occasion, secondaryOccasion)
+                        ? T.sorry_early_note
+                        : secondaryOccasion
+                        ? dualOccasionCopy(lang, occasion, secondaryOccasion).early
+                        : activeRelTheme.earlyExcitement}”
                     </p>
                   )}
 
                   <p className="text-sm sm:text-base font-serif italic text-[#FAF6EE] leading-relaxed my-4 [text-shadow:0_2px_12px_rgba(0,0,0,0.98)]">
                     “{message}”
                   </p>
+                  {secondaryOccasion && (
+                    <p className="text-xs font-serif italic text-[#FAF6EE]/70 leading-relaxed -mt-2 mb-4">
+                      {dualOccasionCopy(lang, occasion, secondaryOccasion).letter}
+                    </p>
+                  )}
 
                   {showAmount ? (
                     <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-[#D4AF37]/50 bg-[#050507]/55 text-[#FDE68A] text-xs font-semibold uppercase tracking-wider mb-4">
