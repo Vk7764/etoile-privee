@@ -959,7 +959,7 @@ def _anthropic_compose(p: "ComposeRequest") -> list[str]:
 COMPOSE_V2_LANG = {
     "en": "English",
     "hi": "Hindi written in Devanagari script",
-    "hi-Latn": "Hinglish, meaning natural everyday Hindi written in Roman letters with some English words mixed in",
+    "hi-Latn": "Hinglish: write strictly in natural Hindi/Hinglish using Roman letters, with some English words mixed in. Do not write full English paragraphs or use Devanagari.",
     "es": "Spanish",
     "fr": "French",
 }
@@ -1084,7 +1084,7 @@ _CRUSH_NO_PET_NAMES = (
 )
 
 _SCRIPT_RULE = {
-    "hi-Latn": "SCRIPT RULE: Write strictly in Latin letters (Roman Hinglish). No Devanagari or non-Latin characters.",
+    "hi-Latn": "SCRIPT RULE: Write strictly in Romanized Hindi/Hinglish, using Latin letters only. No full English paragraphs and no Devanagari or other non-Latin characters.",
     "hi": "SCRIPT RULE: Write strictly in Devanagari script for Hindi. No Roman Hinglish.",
     "en": "SCRIPT RULE: Write strictly in English.",
     "es": "SCRIPT RULE: Write strictly in Spanish.",
@@ -1433,6 +1433,14 @@ _AI_CLICHE_RE = re.compile(
 )
 
 
+_HINGLISH_WORD_RE = re.compile(
+    r"\b(?:aap|aapka|aapki|aapke|aur|bahut|bhi|dil|hai|hain|ho|hum|"
+    r"ka|kar|ki|ke|kya|main|mein|mera|meri|mujhe|nahi|nahin|raha|"
+    r"rahi|saath|tum|tumhara|tumhari)\b",
+    re.I,
+)
+
+
 def _script_ok(text: str, locale: str) -> bool:
     has_deva = bool(re.search(r"[\u0900-\u097F]", text))
     has_nonlatin_other = bool(re.search(r"[\u0400-\u04FF\u0600-\u06FF\u4E00-\u9FFF]", text))
@@ -1440,6 +1448,8 @@ def _script_ok(text: str, locale: str) -> bool:
         return False
     if locale == "hi":
         return has_deva
+    if locale == "hi-Latn":
+        return not has_deva and len(set(_HINGLISH_WORD_RE.findall(text))) >= 2
     return not has_deva
 
 
