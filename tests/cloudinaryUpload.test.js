@@ -4,7 +4,12 @@ import {
   appendCloudinarySignedParams,
   getCloudinaryUploadError,
 } from '../src/cloudinaryUpload.js';
-import { getMediaReadinessIssues } from '../src/mediaReadiness.js';
+import {
+  createEmptyMediaDraft,
+  getMediaReadinessIssues,
+  getStagedMediaCounts,
+  isMediaDraftForDifferentTribute,
+} from '../src/mediaReadiness.js';
 import { makeT } from '../src/i18n.js';
 
 test('uploads exactly the backend-signed Cloudinary parameters', () => {
@@ -76,6 +81,12 @@ test('translates media upload and checkout labels in all supported locales', () 
       'media_checkout_blocked',
       'media_preview_unuploaded',
       'media_voice_size_error',
+      'media_draft_recovery',
+      'media_staged_summary',
+      'media_open_target',
+      'media_discard_old',
+      'media_discard_confirm',
+      'media_discard_error',
     ]) {
       assert.ok(translations[key], `${locale} is missing ${key}`);
       if (locale !== 'en') {
@@ -83,4 +94,21 @@ test('translates media upload and checkout labels in all supported locales', () 
       }
     }
   }
+});
+
+test('old cross-tribute media can be discarded without blocking a new tribute draft', () => {
+  const oldDraft = {
+    targetToken: 'old-token',
+    photos: [{ id: 'p1', file: new Blob(['photo']), status: 'failed' }],
+    video: { id: 'v1', file: new Blob(['video']), status: 'queued' },
+    voice: null,
+    pendingOrder: { order: { token: 'old-token' } },
+  };
+  assert.equal(isMediaDraftForDifferentTribute(oldDraft, '', ''), true);
+  assert.deepEqual(getStagedMediaCounts(oldDraft), { photos: 1, video: 1, voice: 0 });
+
+  const discardedDraft = createEmptyMediaDraft();
+  assert.equal(isMediaDraftForDifferentTribute(discardedDraft, '', ''), false);
+  assert.deepEqual(getMediaReadinessIssues(discardedDraft), []);
+  assert.deepEqual(getStagedMediaCounts(discardedDraft), { photos: 0, video: 0, voice: 0 });
 });

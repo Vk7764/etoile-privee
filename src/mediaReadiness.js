@@ -43,3 +43,23 @@ export function getMediaUploadStatus(item) {
   if (item?.status) return item.status;
   return item?.uploaded?.url ? 'uploaded' : 'queued';
 }
+
+export function isMediaDraftForDifferentTribute(draft, currentToken = '', pendingToken = '') {
+  return Boolean(
+    draft?.targetToken &&
+    draft.targetToken !== currentToken &&
+    draft.targetToken !== pendingToken
+  );
+}
+
+export function getStagedMediaCounts(draft = {}) {
+  return {
+    photos: Array.isArray(draft.photos) ? draft.photos.length : 0,
+    video: draft.video ? 1 : 0,
+    voice: draft.voice ? 1 : 0,
+  };
+}
+
+export function createEmptyMediaDraft() {
+  return { photos: [], video: null, voice: null, targetToken: '', pendingOrder: null };
+}
