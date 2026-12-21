@@ -1519,7 +1519,8 @@ export default function App() {
     !isApologyCard(occasion, secondaryOccasion) &&
     preRevealQuestions.length > 0 &&
     !preRevealDismissed;
-  const activePreRevealQuestion = preRevealQuestions[preRevealQuestionIndex];
+  const activePreRevealQuestions = tributeToken ? recipientPreRevealQuestions : preRevealQuestions;
+  const activePreRevealQuestion = activePreRevealQuestions[preRevealQuestionIndex];
 
   useEffect(
     () => () => {
@@ -1994,7 +1995,7 @@ export default function App() {
       preRevealTimerRef.current = null;
       setPreRevealAnswerLocked(false);
       setPreRevealReaction('');
-      if (preRevealQuestionIndex + 1 >= preRevealQuestions.length) {
+      if (preRevealQuestionIndex + 1 >= activePreRevealQuestions.length) {
         setPreRevealMoodOpen(true);
       } else {
         setPreRevealQuestionIndex((index) => index + 1);
@@ -2020,7 +2021,7 @@ export default function App() {
       createPreRevealResponse(activePreRevealQuestion.question, null, true),
     ]);
     setPreRevealReaction('');
-    if (preRevealQuestionIndex + 1 >= preRevealQuestions.length) {
+    if (preRevealQuestionIndex + 1 >= activePreRevealQuestions.length) {
       setPreRevealMoodOpen(true);
     } else {
       setPreRevealQuestionIndex((index) => index + 1);
