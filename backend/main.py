@@ -29,6 +29,7 @@ from pydantic import BaseModel, Field
 import random
 import re
 from compose_pool import POOL as COMPOSE_POOL, COMBO_POOL
+from cloudinary_signing import cloudinary_signature
 
 load_dotenv()
 
@@ -2322,6 +2323,15 @@ def _load_owned_verified(token: str, key: str):
         raise HTTPException(status_code=403, detail="Only the sender can add a photo.")
 
 
+def _load_owned_uploadable(token: str, key: str):
+    with db_session() as conn:
+        row = db_fetchone(conn, "SELECT status, owner_hash FROM tributes WHERE token = ?", (token,))
+    if not row or row["status"] not in {"PENDING", "VERIFIED"}:
+        raise HTTPException(status_code=404, detail="Tribute not found.")
+    if not hmac.compare_digest(row["owner_hash"] or "", _owner_hash(key)):
+        raise HTTPException(status_code=403, detail="Only the sender can manage tribute media.")
+
+
 def _cloudinary_config():
     cloud = os.getenv("CLOUDINARY_CLOUD_NAME", "").strip()
     api_key = os.getenv("CLOUDINARY_API_KEY", "").strip()
@@ -2329,11 +2339,6 @@ def _cloudinary_config():
     if not (cloud and api_key and api_secret):
         raise HTTPException(status_code=503, detail="Cloudinary uploads are not configured.")
     return cloud, api_key, api_secret
-
-
-def _cloudinary_signature(params, api_secret):
-    signed = "&".join(f"{key}={params[key]}" for key in sorted(params))
-    return hashlib.sha1(f"{signed}{api_secret}".encode("utf-8")).hexdigest()
 
 
 def _cloudinary_public_id_candidates(public_id):
@@ -2371,7 +2376,7 @@ def _cloudinary_destroy(public_id, resource_type):
 
     for candidate in _cloudinary_public_id_candidates(public_id):
         params = {"public_id": candidate, "timestamp": int(time.time())}
-        params["signature"] = _cloudinary_signature(params, api_secret)
+        params["signature"] = cloudinary_signature(params, api_secret)
         params["api_key"] = api_key
         request = urllib.request.Request(
             f"https://api.cloudinary.com/v1_1/{quote(cloud, safe='')}/{resource_type}/destroy",
@@ -2398,7 +2403,7 @@ def _best_effort_cloudinary_destroy(public_id, resource_type):
 
 def _locked_owned_media_row(conn, token, key):
     sql = """
-        SELECT token, status, owner_hash, photo_url, photos_json,
+        SELECT token, status, owner_hash, photo_url, audio_url, photos_json,
                video_url, video_public_id, video_duration
         FROM tributes WHERE token = ?
     """
@@ -2407,7 +2412,7 @@ def _locked_owned_media_row(conn, token, key):
     else:
         conn.execute("BEGIN IMMEDIATE")
         row = db_fetchone(conn, sql, (token,))
-    if not row or row["status"] != "VERIFIED":
+    if not row or row["status"] not in {"PENDING", "VERIFIED"}:
         raise HTTPException(status_code=404, detail="Tribute not found.")
     if not hmac.compare_digest(row["owner_hash"] or "", _owner_hash(key)):
         raise HTTPException(status_code=403, detail="Only the sender can manage tribute media.")
@@ -2420,24 +2425,27 @@ def _media_sign_response(public_id, resource_type, allowed_formats):
 
     moderation = os.getenv("CLOUDINARY_MODERATION", "").strip() or None
     params = {
+        "allowed_formats": allowed_formats,
         "folder": "etoile",
         "overwrite": "false",
         "public_id": public_id,
         "timestamp": int(time.time()),
-        "allowed_formats": allowed_formats,
     }
     if moderation:
         params["moderation"] = moderation
+    LOGGER.debug("Cloudinary signed upload parameter keys: %s", sorted(params))
     return {
         "cloud_name": cloud,
         "api_key": api_key,
         "timestamp": params["timestamp"],
-        "signature": _cloudinary_signature(params, api_secret),
+        "signature": cloudinary_signature(params, api_secret),
         "folder": params["folder"],
-        "public_id": public_id,
-        "overwrite": "false",
-        "allowed_formats": allowed_formats,
+        "public_id": params["public_id"],
+        "overwrite": params["overwrite"],
+        "allowed_formats": params["allowed_formats"],
         "moderation": moderation,
+        "signed_params": params,
+        "signed_param_keys": sorted(params),
     }
 
 
@@ -2464,32 +2472,9 @@ def _validated_cloudinary_asset(public_id, resource_type, allowed_formats, max_b
 
 @app.post("/api/tributes/{token}/photo-sign")
 def photo_sign(token: str, payload: PhotoSignRequest):
-    import time
-    cloud = os.getenv("CLOUDINARY_CLOUD_NAME", "").strip()
-    api_key = os.getenv("CLOUDINARY_API_KEY", "").strip()
-    api_secret = os.getenv("CLOUDINARY_API_SECRET", "").strip()
-    if not (cloud and api_key and api_secret):
-        raise HTTPException(status_code=503, detail="Photo uploads are not configured.")
-
-    _load_owned_verified(token, payload.key)
-
-    moderation = os.getenv("CLOUDINARY_MODERATION", "").strip() or None
-    ts = int(time.time())
-    params = {"folder": "etoile", "overwrite": "false", "public_id": token, "timestamp": ts}
-    if moderation:
-        params["moderation"] = moderation
-
-    to_sign = "&".join(f"{k}={params[k]}" for k in sorted(params)) + api_secret
-    signature = hashlib.sha1(to_sign.encode("utf-8")).hexdigest()
-
+    _load_owned_uploadable(token, payload.key)
     return {
-        "cloud_name": cloud,
-        "api_key": api_key,
-        "timestamp": ts,
-        "signature": signature,
-        "folder": "etoile",
-        "public_id": token,
-        "moderation": moderation,
+        **_media_sign_response(token, "image", "jpg,png,webp"),
         # Recipient ko delivery ke waqt optimized URL milega (EXIF bhi strip hota hai)
         "delivery_transform": "f_auto,q_auto,w_1200,c_limit",
     }
@@ -2514,59 +2499,57 @@ def photo_save(token: str, payload: PhotoSaveRequest):
 
 @app.post("/api/tributes/{token}/audio-sign")
 def audio_sign(token: str, payload: PhotoSignRequest):
-    import time
-    cloud = os.getenv("CLOUDINARY_CLOUD_NAME", "").strip()
-    api_key = os.getenv("CLOUDINARY_API_KEY", "").strip()
-    api_secret = os.getenv("CLOUDINARY_API_SECRET", "").strip()
-    if not (cloud and api_key and api_secret):
-        raise HTTPException(status_code=503, detail="Voice uploads are not configured.")
-
-    _load_owned_verified(token, payload.key)
-
-    moderation = os.getenv("CLOUDINARY_MODERATION", "").strip() or None
-    ts = int(time.time())
-    public_id = f"{token}_audio"
-    params = {"folder": "etoile", "overwrite": "false", "public_id": public_id, "timestamp": ts}
-    if moderation:
-        params["moderation"] = moderation
-
-    to_sign = "&".join(f"{k}={params[k]}" for k in sorted(params)) + api_secret
-    signature = hashlib.sha1(to_sign.encode("utf-8")).hexdigest()
-
-    return {
-        "cloud_name": cloud,
-        "api_key": api_key,
-        "timestamp": ts,
-        "signature": signature,
-        "folder": "etoile",
-        "public_id": public_id,
-        "moderation": moderation,
-    }
+    _load_owned_uploadable(token, payload.key)
+    return _media_sign_response(f"{token}_audio_{uuid.uuid4().hex}", "video", "mp4,webm")
 
 
 @app.post("/api/tributes/{token}/audio")
 def audio_save(token: str, payload: PhotoSaveRequest):
     cloud = os.getenv("CLOUDINARY_CLOUD_NAME", "").strip()
     prefix = f"https://res.cloudinary.com/{cloud}/video/upload/"
-    if not cloud or not payload.url.startswith(prefix) or f"/etoile/{token}_audio." not in payload.url:
+    has_owned_audio_id = (
+        f"/etoile/{token}_audio." in payload.url
+        or f"/etoile/{token}_audio_" in payload.url
+    )
+    if not cloud or not payload.url.startswith(prefix) or not has_owned_audio_id:
         raise HTTPException(status_code=400, detail="Invalid audio URL.")
 
-    _load_owned_verified(token, payload.key)
+    _load_owned_uploadable(token, payload.key)
 
     with db_session() as conn:
         db_execute(conn, "UPDATE tributes SET audio_url = ? WHERE token = ?", (payload.url, token))
     return {"ok": True}
 
 
+@app.post("/api/tributes/{token}/audio/delete")
+def delete_tribute_audio(token: str, payload: MediaKeyRequest):
+    with db_session() as conn:
+        row = _locked_owned_media_row(conn, token, payload.key)
+        audio_url = row["audio_url"] or ""
+        db_execute(conn, "UPDATE tributes SET audio_url = NULL WHERE token = ?", (token,))
+
+    cloud = os.getenv("CLOUDINARY_CLOUD_NAME", "").strip()
+    prefix = f"https://res.cloudinary.com/{cloud}/video/upload/"
+    asset_path = audio_url[len(prefix):] if cloud and audio_url.startswith(prefix) else ""
+    asset_parts = asset_path.split("/")
+    if asset_parts and re.fullmatch(r"v\d+", asset_parts[0]):
+        asset_parts = asset_parts[1:]
+    asset_path = "/".join(asset_parts)
+    public_id = asset_path.rsplit(".", 1)[0] if asset_path.startswith("etoile/") else ""
+    if public_id == f"etoile/{token}_audio" or public_id.startswith(f"etoile/{token}_audio_"):
+        _best_effort_cloudinary_destroy(public_id, "video")
+    return {"ok": True}
+
+
 @app.post("/api/tributes/{token}/photos/sign")
 def photos_sign(token: str, payload: MediaKeyRequest):
-    _load_owned_verified(token, payload.key)
+    _load_owned_uploadable(token, payload.key)
     return _media_sign_response(f"{token}_photo_{uuid.uuid4().hex}", "image", "jpg,png,webp")
 
 
 @app.post("/api/tributes/{token}/photos")
 def add_tribute_photo(token: str, payload: PhotoUploadRequest):
-    _load_owned_verified(token, payload.key)
+    _load_owned_uploadable(token, payload.key)
     if not payload.public_id.startswith(f"{token}_photo_"):
         raise HTTPException(status_code=400, detail="Invalid photo asset identifier.")
     asset = _validated_cloudinary_asset(
@@ -2688,13 +2671,13 @@ def delete_tribute_photo(token: str, payload: PhotoDeleteRequest):
 
 @app.post("/api/tributes/{token}/video/sign")
 def video_sign(token: str, payload: MediaKeyRequest):
-    _load_owned_verified(token, payload.key)
+    _load_owned_uploadable(token, payload.key)
     return _media_sign_response(f"{token}_film_{uuid.uuid4().hex}", "video", "mp4,webm,mov")
 
 
 @app.post("/api/tributes/{token}/video")
 def save_tribute_video(token: str, payload: VideoUploadRequest):
-    _load_owned_verified(token, payload.key)
+    _load_owned_uploadable(token, payload.key)
     if not payload.public_id.startswith(f"{token}_film_"):
         raise HTTPException(status_code=400, detail="Invalid video asset identifier.")
     asset = _validated_cloudinary_asset(

@@ -1,0 +1,86 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  appendCloudinarySignedParams,
+  getCloudinaryUploadError,
+} from '../src/cloudinaryUpload.js';
+import { getMediaReadinessIssues } from '../src/mediaReadiness.js';
+import { makeT } from '../src/i18n.js';
+
+test('uploads exactly the backend-signed Cloudinary parameters', () => {
+  const form = new FormData();
+  form.append('file', new Blob(['image']), 'photo.jpg');
+  const signedParams = {
+    allowed_formats: 'jpg,png,webp',
+    folder: 'etoile',
+    overwrite: 'false',
+    public_id: 'tribute_photo_abc',
+    timestamp: 1700000000,
+  };
+
+  appendCloudinarySignedParams(form, {
+    api_key: 'public-api-key',
+    signature: 'signature',
+    signed_params: signedParams,
+  });
+
+  for (const [name, value] of Object.entries(signedParams)) {
+    assert.equal(form.get(name), String(value));
+  }
+  assert.equal(form.get('overwrite'), 'false');
+  assert.equal(form.has('cloud_name'), false);
+  assert.equal(form.has('resource_type'), false);
+});
+
+test('retains the complete Cloudinary error message', () => {
+  const message = 'Invalid Signature abc. String to sign - allowed_formats=jpg,png,webp&folder=etoile';
+  assert.equal(getCloudinaryUploadError({ error: { message } }), `Cloudinary upload failed: ${message}`);
+});
+
+test('blocks checkout for each staged media item until it is attached', () => {
+  const issues = getMediaReadinessIssues({
+    photos: [{ id: 'p1', status: 'failed' }, { id: 'p2', status: 'queued' }],
+    video: { id: 'v1', status: 'uploading' },
+    voice: { status: 'failed' },
+  });
+
+  assert.deepEqual(issues.map(({ label, status }) => [label, status]), [
+    ['Photo 1', 'failed'],
+    ['Photo 2', 'queued'],
+    ['Video', 'uploading'],
+    ['Voice note', 'failed'],
+  ]);
+});
+
+test('requires a public URL for every item marked attached', () => {
+  const issues = getMediaReadinessIssues({
+    photos: [{ id: 'p1', status: 'attached', url: 'blob:local-photo' }],
+    video: { id: 'v1', status: 'attached', uploaded: { url: 'https://cloud/video.mp4' } },
+    voice: { status: 'attached', url: 'blob:local-voice' },
+  });
+
+  assert.deepEqual(issues.map(({ label }) => label), ['Photo 1', 'Voice note']);
+});
+
+test('translates media upload and checkout labels in all supported locales', () => {
+  const english = makeT('en');
+  for (const locale of ['en', 'hi', 'hi-Latn', 'es', 'fr']) {
+    const translations = makeT(locale);
+    for (const key of [
+      'media_retry_failed',
+      'media_remove_failed',
+      'media_status_queued',
+      'media_status_uploading',
+      'media_status_uploaded',
+      'media_status_failed',
+      'media_checkout_blocked',
+      'media_preview_unuploaded',
+      'media_voice_size_error',
+    ]) {
+      assert.ok(translations[key], `${locale} is missing ${key}`);
+      if (locale !== 'en') {
+        assert.notEqual(translations[key], english[key], `${locale} is using the English fallback for ${key}`);
+      }
+    }
+  }
+});

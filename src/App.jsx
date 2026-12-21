@@ -5,6 +5,8 @@ import {
   createPreRevealReplayState,
   getPreRevealResumeState,
 } from './preRevealProgress.js';
+import { appendCloudinarySignedParams, getCloudinaryUploadError } from './cloudinaryUpload.js';
+import { getMediaReadinessIssues, getMediaUploadStatus } from './mediaReadiness.js';
 import {
   Crown,
   Sparkles,
@@ -123,7 +125,8 @@ async function readMediaDraft() {
   return new Promise((resolve, reject) => {
     const transaction = database.transaction('drafts', 'readonly');
     const request = transaction.objectStore('drafts').get(MEDIA_DRAFT_KEY);
-    request.onsuccess = () => resolve(request.result || { photos: [], video: null });
+    request.onsuccess = () =>
+      resolve(request.result || { photos: [], video: null, voice: null, pendingOrder: null });
     transaction.oncomplete = () => database.close();
     transaction.onerror = () => {
       database.close();
@@ -136,7 +139,11 @@ async function writeMediaDraft(draft) {
   const database = await openMediaDraftDatabase();
   return new Promise((resolve, reject) => {
     const transaction = database.transaction('drafts', 'readwrite');
-    const hasMedia = draft.photos.length > 0 || Boolean(draft.video);
+    const hasMedia =
+      draft.photos.length > 0 ||
+      Boolean(draft.video) ||
+      Boolean(draft.voice) ||
+      Boolean(draft.pendingOrder);
     if (hasMedia) {
       transaction.objectStore('drafts').put(draft, MEDIA_DRAFT_KEY);
     } else {
@@ -192,7 +199,7 @@ function uploadCloudinaryFile(url, form, onProgress, timeoutMs = 45000) {
         return;
       }
       if (request.status < 200 || request.status >= 300 || !data.secure_url) {
-        reject(new Error(data?.error?.message || 'Cloudinary rejected the media upload.'));
+        reject(new Error(getCloudinaryUploadError(data)));
         return;
       }
       resolve(data);
@@ -1192,11 +1199,21 @@ function isInAppBrowser() {
   return /FBAN|FBAV|Instagram|WhatsApp|Line\/|Twitter|MicroMessenger/i.test(ua);
 }
 
-function VoiceNoteRecorder({ token, hasAudio, onSaved }) {
-  const [phase, setPhase] = useState('idle'); // idle | recording | ready | busy | done
+function VoiceNoteRecorder({
+  token,
+  hasAudio,
+  onSaved,
+  onUploadState,
+  translations,
+  stageOnly = false,
+  initialBlob = null,
+  onStage,
+}) {
+  const [phase, setPhase] = useState(initialBlob ? (stageOnly ? 'done' : 'ready') : 'idle'); // idle | recording | ready | busy | done
   const [secs, setSecs] = useState(0);
   const [msg, setMsg] = useState('');
-  const [blob, setBlob] = useState(null);
+  const [blob, setBlob] = useState(initialBlob);
+  const [uploadedAsset, setUploadedAsset] = useState(null);
   const recRef = useRef(null);
   const chunksRef = useRef([]);
   const timerRef = useRef(null);
@@ -1238,7 +1255,9 @@ function VoiceNoteRecorder({ token, hasAudio, onSaved }) {
         stream.getTracks().forEach((t) => t.stop());
         streamRef.current = null;
         setBlob(new Blob(chunksRef.current, { type: mimeRef.current }));
+        setUploadedAsset(null);
         setPhase('ready');
+        onUploadState?.('queued');
       };
       recRef.current = rec;
       rec.start();
@@ -1258,62 +1277,76 @@ function VoiceNoteRecorder({ token, hasAudio, onSaved }) {
   const upload = async () => {
     if (!blob) return;
     if (blob.size > 3 * 1024 * 1024) {
-      setMsg('Voice note is too large. Record a shorter one.');
+      setMsg(translations.media_voice_size_error);
+      return;
+    }
+    if (stageOnly) {
+      await onStage?.(blob);
+      onUploadState?.('queued');
+      setPhase('done');
+      setMsg('');
       return;
     }
     setPhase('busy');
+    onUploadState?.('uploading');
     setMsg('');
     const key = getOwnerKey();
     const encToken = encodeURIComponent(token);
     try {
-      const signRes = await fetch(`${API_URL}/api/tributes/${encToken}/audio-sign`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ key }),
-      });
-      const sign = await signRes.json().catch(() => ({}));
-      if (!signRes.ok) throw new Error(sign.detail || 'Could not start voice upload.');
+      let asset = uploadedAsset;
+      if (!asset?.secure_url) {
+        const signRes = await fetch(`${API_URL}/api/tributes/${encToken}/audio-sign`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ key }),
+        });
+        const sign = await signRes.json().catch(() => ({}));
+        if (!signRes.ok) throw new Error(sign.detail || 'Could not start voice upload.');
 
-      const ext = mimeRef.current.includes('mp4') ? 'mp4' : 'webm';
-      const form = new FormData();
-      form.append('file', blob, `voice.${ext}`);
-      form.append('api_key', sign.api_key);
-      form.append('timestamp', String(sign.timestamp));
-      form.append('signature', sign.signature);
-      form.append('folder', sign.folder);
-      form.append('public_id', sign.public_id);
-      form.append('overwrite', 'false');
-      if (sign.moderation) form.append('moderation', sign.moderation);
-
-      const upRes = await fetch(`https://api.cloudinary.com/v1_1/${sign.cloud_name}/video/upload`, {
-        method: 'POST',
-        body: form,
-      });
-      const up = await upRes.json().catch(() => ({}));
-      if (!upRes.ok || !up.secure_url) {
-        throw new Error(up?.error?.message || 'The voice note was rejected. Try again.');
+        const ext = mimeRef.current.includes('mp4') ? 'mp4' : 'webm';
+        const form = new FormData();
+        form.append('file', blob, `voice.${ext}`);
+        appendCloudinarySignedParams(form, sign);
+        asset = await uploadCloudinaryFile(
+          `https://api.cloudinary.com/v1_1/${sign.cloud_name}/video/upload`,
+          form,
+          undefined,
+          45000
+        );
+        setUploadedAsset(asset);
       }
 
       const saveRes = await fetch(`${API_URL}/api/tributes/${encToken}/audio`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ key, url: up.secure_url }),
+        body: JSON.stringify({ key, url: asset.secure_url }),
       });
       if (!saveRes.ok) throw new Error('Voice note uploaded but could not be linked. Try again.');
 
-      onSaved(up.secure_url);
+      onSaved(asset.secure_url);
+      onUploadState?.('attached');
       setPhase('done');
-      setMsg('Voice note added. The recipient will hear it when they unveil the tribute.');
+      setMsg(translations.media_voice_attached);
     } catch (err) {
       setPhase('ready');
+      onUploadState?.('failed');
       setMsg(err.message || 'Voice upload failed.');
     }
   };
 
-  const previewUrl = useMemo(() => (blob ? URL.createObjectURL(blob) : ''), [blob]);
+  const [previewUrl, setPreviewUrl] = useState('');
+  useEffect(() => {
+    if (!blob) {
+      setPreviewUrl('');
+      return undefined;
+    }
+    const url = URL.createObjectURL(blob);
+    setPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [blob]);
 
-  if (hasAudio || phase === 'done') {
-    return <p className="text-xs text-emerald-300">Voice note attached.</p>;
+  if (hasAudio || (phase === 'done' && !stageOnly)) {
+    return <p className="text-xs text-emerald-300">{translations.media_voice_attached}</p>;
   }
 
   if (isInAppBrowser()) {
@@ -1326,24 +1359,48 @@ function VoiceNoteRecorder({ token, hasAudio, onSaved }) {
 
   return (
     <div>
+      {stageOnly && phase === 'done' && blob && (
+        <div className="flex items-center gap-2">
+          <audio controls src={previewUrl} className="h-9 min-w-0 flex-1" />
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                await onStage?.(null);
+                setBlob(null);
+                setPhase('idle');
+                setMsg('');
+                onUploadState?.(null);
+              } catch (error) {
+                setMsg(error.message || 'Could not remove the voice note.');
+              }
+            }}
+            className="rounded-lg border border-rose-300/25 px-2.5 py-1.5 text-xs text-rose-200"
+          >
+            {translations.media_remove}
+          </button>
+        </div>
+      )}
       {phase === 'idle' && (
         <button
           type="button"
           onClick={start}
           className="w-full py-2 rounded-lg border border-[#D4AF37]/40 text-[#FDE68A] text-xs font-semibold hover:border-[#D4AF37] cursor-pointer"
         >
-          Record a voice note (max 20 sec)
+          {translations.media_voice_record}
         </button>
       )}
       {phase === 'recording' && (
         <div className="flex items-center gap-2">
-          <span className="text-xs text-rose-300 animate-pulse">Recording... {secs}s / 20s</span>
+          <span className="text-xs text-rose-300 animate-pulse">
+            {translations.media_voice_recording.replace('{seconds}', String(secs))}
+          </span>
           <button
             type="button"
             onClick={stopRecording}
             className="ml-auto px-3 py-1.5 rounded-lg bg-rose-500/80 text-white text-xs font-semibold cursor-pointer"
           >
-            Stop
+            {translations.media_voice_stop}
           </button>
         </div>
       )}
@@ -1354,21 +1411,23 @@ function VoiceNoteRecorder({ token, hasAudio, onSaved }) {
             <button
               type="button"
               disabled={phase === 'busy'}
-              onClick={upload}
+              onClick={() => upload().catch((error) => setMsg(error.message || 'Could not stage the voice note.'))}
               className="flex-1 py-2 rounded-lg bg-[#D4AF37] text-[#050507] text-xs font-bold cursor-pointer disabled:opacity-60"
             >
-              {phase === 'busy' ? 'Uploading voice note...' : 'Attach this voice note'}
+              {phase === 'busy' ? translations.media_voice_uploading : translations.media_voice_attach}
             </button>
             <button
               type="button"
               disabled={phase === 'busy'}
               onClick={() => {
                 setBlob(null);
+                setUploadedAsset(null);
                 setPhase('idle');
+                onUploadState?.(null);
               }}
               className="px-3 py-2 rounded-lg border border-[#D4AF37]/30 text-[#FAF6EE]/80 text-xs cursor-pointer disabled:opacity-60"
             >
-              Re-record
+              {translations.media_voice_rerecord}
             </button>
           </div>
         </div>
@@ -1534,7 +1593,7 @@ function MediaPhotoPreview({ file, url, alt = '' }) {
     setObjectUrl(previewUrl);
     return () => URL.revokeObjectURL(previewUrl);
   }, [file]);
-  const src = objectUrl || url;
+  const src = url || objectUrl;
   return src ? <img src={src} alt={alt} className="h-full w-full object-cover" /> : null;
 }
 
@@ -1549,8 +1608,73 @@ function MediaVideoPreview({ file, url }) {
     setObjectUrl(previewUrl);
     return () => URL.revokeObjectURL(previewUrl);
   }, [file]);
-  const src = objectUrl || url;
+  const src = url || objectUrl;
   return src ? <video src={src} muted playsInline preload="metadata" className="h-full w-full object-cover" /> : null;
+}
+
+function CreatorMediaPreview({ photos, video, voice, audioUrl, translations, onPlay, onPause, onEnded }) {
+  const [objectUrls, setObjectUrls] = useState({});
+  const pendingItems = getMediaReadinessIssues({
+    photos: photos.filter((photo) => photo.source === 'staged'),
+    video: video?.source === 'staged' ? video : null,
+    voice: voice?.source === 'staged' ? voice : null,
+    labels: {
+      photo: translations.media_photo_label,
+      video: translations.media_video_label,
+      voice: translations.media_voice_label,
+    },
+  });
+
+  useEffect(() => {
+    const urls = {};
+    for (const photo of photos) {
+      if (photo.file && !photo.uploaded?.url) urls[photo.mediaKey] = URL.createObjectURL(photo.file);
+    }
+    if (video?.file && !video.uploaded?.url) urls.video = URL.createObjectURL(video.file);
+    if (voice?.file && !voice.uploaded?.url) urls.voice = URL.createObjectURL(voice.file);
+    setObjectUrls(urls);
+    return () => Object.values(urls).forEach((url) => URL.revokeObjectURL(url));
+  }, [photos, video, voice]);
+
+  const previewPhotos = photos.map((photo) => ({
+    ...photo,
+    url: photo.uploaded?.url || photo.url || objectUrls[photo.mediaKey] || '',
+  }));
+  const previewVideoUrl = video?.uploaded?.url || video?.url || objectUrls.video || '';
+  const previewAudioUrl = voice?.uploaded?.url || voice?.url || objectUrls.voice || audioUrl;
+  if (!previewPhotos.length && !previewVideoUrl && !previewAudioUrl && !pendingItems.length) return null;
+
+  return (
+    <div className="mt-6 border-t border-[#D4AF37]/20 pt-5 text-left">
+      {pendingItems.length > 0 && (
+        <p className="mb-4 rounded-lg border border-amber-300/25 bg-amber-500/5 px-3 py-2 text-center text-[11px] text-amber-100/85">
+          {translations.media_preview_unuploaded.replace(
+            '{items}',
+            pendingItems.map((item) => item.label).join(', ')
+          )}
+        </p>
+      )}
+      <VelvetMemoryGallery photos={previewPhotos} translations={translations} />
+      {previewVideoUrl && (
+        <PrivateFilmCard
+          url={previewVideoUrl}
+          duration={video?.duration}
+          translations={translations}
+          onPlay={onPlay}
+          onPause={onPause}
+          onEnded={onEnded}
+        />
+      )}
+      {previewAudioUrl && (
+        <div className="mb-5">
+          <p className="mb-2 text-center text-[11px] uppercase tracking-[0.16em] text-[#D4AF37]">
+            {translations.media_voice_note}
+          </p>
+          <audio controls preload="metadata" src={previewAudioUrl} className="w-full h-10" />
+        </div>
+      )}
+    </div>
+  );
 }
 
 function formatVideoDuration(duration) {
@@ -1934,9 +2058,23 @@ export default function App() {
   const [composeSource, setComposeSource] = useState('');
   const [replyError, setReplyError] = useState('');
   const [unlockDate, setUnlockDate] = useState('');
-  const [mediaDraft, setMediaDraft] = useState({ photos: [], video: null, targetToken: '' });
-  const mediaDraftRef = useRef({ photos: [], video: null, targetToken: '' });
+  const [mediaDraft, setMediaDraft] = useState({
+    photos: [],
+    video: null,
+    voice: null,
+    targetToken: '',
+    pendingOrder: null,
+  });
+  const mediaDraftRef = useRef({
+    photos: [],
+    video: null,
+    voice: null,
+    targetToken: '',
+    pendingOrder: null,
+  });
   const mediaDraftWriteQueueRef = useRef(Promise.resolve());
+  const pendingCheckoutRef = useRef(null);
+  const mediaUploadItemRef = useRef(null);
   const [mediaDraftReady, setMediaDraftReady] = useState(false);
   const [mediaDraftStorageAvailable, setMediaDraftStorageAvailable] = useState(false);
   const [mediaPanelOpen, setMediaPanelOpen] = useState(false);
@@ -1947,6 +2085,7 @@ export default function App() {
   const [mediaUploadPercent, setMediaUploadPercent] = useState(0);
   const [mediaUploadIsVideo, setMediaUploadIsVideo] = useState(false);
   const [mediaUploadTargetToken, setMediaUploadTargetToken] = useState('');
+  const [pendingCheckoutToken, setPendingCheckoutToken] = useState('');
   const mediaUploadLockRef = useRef(false);
   const mediaStagingRef = useRef(false);
   const photoMutationQueueRef = useRef(Promise.resolve());
@@ -2186,9 +2325,13 @@ export default function App() {
         const restored = {
           photos: Array.isArray(draft?.photos) ? draft.photos.filter((item) => item?.file) : [],
           video: draft?.video?.file ? draft.video : null,
+          voice: draft?.voice?.file ? draft.voice : null,
           targetToken: typeof draft?.targetToken === 'string' ? draft.targetToken : '',
+          pendingOrder: draft?.pendingOrder?.order?.token ? draft.pendingOrder : null,
         };
         mediaDraftRef.current = restored;
+        pendingCheckoutRef.current = restored.pendingOrder;
+        setPendingCheckoutToken(restored.pendingOrder?.order?.token || '');
         setMediaDraft(restored);
         setMediaUploadTargetToken((current) => restored.targetToken || current);
         storageReady = true;
@@ -2914,10 +3057,14 @@ export default function App() {
         minted_at: new Date().toISOString(),
       };
       setMediaUploadTargetToken(verifyData.token);
-      if (mediaDraftRef.current.photos.length || mediaDraftRef.current.video) {
+      if (
+        mediaDraftRef.current.photos.length ||
+        mediaDraftRef.current.video ||
+        mediaDraftRef.current.voice
+      ) {
         const targetOperation = mediaDraftWriteQueueRef.current.catch(() => {}).then(async () => {
           const currentDraft = mediaDraftRef.current;
-          if (!currentDraft.photos.length && !currentDraft.video) return;
+          if (!currentDraft.photos.length && !currentDraft.video && !currentDraft.voice) return;
           const targetedDraft = { ...currentDraft, targetToken: verifyData.token };
           await writeMediaDraft(targetedDraft);
           mediaDraftRef.current = targetedDraft;
@@ -2961,7 +3108,10 @@ export default function App() {
     if (
       mediaDraftRef.current.targetToken &&
       mediaDraftRef.current.targetToken !== (settledData?.token || '') &&
-      (mediaDraftRef.current.photos.length || mediaDraftRef.current.video)
+      mediaDraftRef.current.targetToken !== pendingCheckoutToken &&
+      (mediaDraftRef.current.photos.length ||
+        mediaDraftRef.current.video ||
+        mediaDraftRef.current.voice)
     ) {
       setPaymentError(T.media_draft_target_error);
       return;
@@ -2988,10 +3138,7 @@ export default function App() {
       await mediaDraftWriteQueueRef.current;
       // Cold start ke liye ek warm-up ping pehle
       await fetch(`${API_URL}/api/ping`).catch(() => {});
-      const orderRes = await fetch(`${API_URL}/api/tributes/create-order`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      const orderPayload = {
           recipient_name: recipientName.trim(),
           sender_name: senderName.trim(),
           relationship,
@@ -3011,15 +3158,78 @@ export default function App() {
           unlock_at: unlockDate,
           owner_key: getOwnerKey(),
           client_request_id: clientRequestId,
-        }),
-      });
-
-      const orderData = await orderRes.json();
-      if (orderRes.status === 409) {
-        throw new Error(orderData.detail || 'Ek payment already chal rahi hai. Thoda ruk kar refresh karein.');
+      };
+      const orderFingerprint = JSON.stringify({ ...orderPayload, client_request_id: '' });
+      if (
+        pendingCheckoutRef.current &&
+        pendingCheckoutRef.current.fingerprint !== orderFingerprint
+      ) {
+        pendingCheckoutRef.current = null;
+        setPendingCheckoutToken('');
+        await updateMediaDraft((current) => ({
+          ...current,
+          targetToken: '',
+          pendingOrder: null,
+          photos: current.photos.map((photo) => ({ ...photo, uploaded: null, status: 'queued' })),
+          video: current.video ? { ...current.video, uploaded: null, status: 'queued' } : null,
+          voice: current.voice ? { ...current.voice, uploaded: null, status: 'queued' } : null,
+        }));
       }
-      if (!orderRes.ok) {
-        throw new Error(orderData.detail || 'Could not initialize Cashfree payment order.');
+      let orderData = pendingCheckoutRef.current?.fingerprint === orderFingerprint
+        ? pendingCheckoutRef.current.order
+        : null;
+      if (!orderData) {
+        const orderRes = await fetch(`${API_URL}/api/tributes/create-order`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(orderPayload),
+        });
+
+        orderData = await orderRes.json();
+        if (orderRes.status === 409) {
+          throw new Error(orderData.detail || 'Ek payment already chal rahi hai. Thoda ruk kar refresh karein.');
+        }
+        if (!orderRes.ok) {
+          throw new Error(orderData.detail || 'Could not initialize Cashfree payment order.');
+        }
+        pendingCheckoutRef.current = { order: orderData, fingerprint: orderFingerprint };
+        setPendingCheckoutToken(orderData.token);
+        if (
+          mediaDraftRef.current.photos.length ||
+          mediaDraftRef.current.video ||
+          mediaDraftRef.current.voice
+        ) {
+          await updateMediaDraft((current) => ({
+            ...current,
+            targetToken: orderData.token,
+            pendingOrder: pendingCheckoutRef.current,
+          }));
+        }
+      }
+
+      const stagedDraft = mediaDraftRef.current;
+      if (stagedDraft.photos.length || stagedDraft.video || stagedDraft.voice) {
+        setMediaUploadTargetToken(orderData.token);
+        setMediaPanelOpen(true);
+        const uploaded = await uploadStagedMedia(orderData.token);
+        await mediaDraftWriteQueueRef.current;
+        const issues = getMediaReadinessIssues({
+          photos: mediaDraftRef.current.photos,
+          video: mediaDraftRef.current.video,
+          voice: mediaDraftRef.current.voice,
+          labels: {
+            photo: makeT(lang).media_photo_label,
+            video: makeT(lang).media_video_label,
+            voice: makeT(lang).media_voice_label,
+          },
+        });
+        if (!uploaded || issues.length) {
+          const names = issues.map((item) => item.label).join(', ');
+          const warning = makeT(lang).media_checkout_blocked.replace('{items}', names);
+          setPaymentError(warning);
+          setMediaUploadError(warning);
+          return;
+        }
       }
 
       if (!window.Cashfree) {
@@ -3036,12 +3246,23 @@ export default function App() {
       });
 
       if (result && result.error) {
+        pendingCheckoutRef.current = null;
+        setPendingCheckoutToken('');
         // Order ko FAILED mark karne ke liye backend ko batao (best effort)
         fetch(`${API_URL}/api/tributes/${encodeURIComponent(orderData.token)}/mark-failed`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ key: getOwnerKey() }),
         }).catch(() => {});
+        await updateMediaDraft((current) => ({
+          ...current,
+          targetToken: '',
+          pendingOrder: null,
+          photos: current.photos.map((photo) => ({ ...photo, uploaded: null, status: 'queued' })),
+          video: current.video ? { ...current.video, uploaded: null, status: 'queued' } : null,
+          voice: current.voice ? { ...current.voice, uploaded: null, status: 'queued' } : null,
+        }));
+        setMediaUploadTargetToken('');
         throw new Error(result.error.message || 'Cashfree payment cancelled or failed.');
       }
 
@@ -3058,7 +3279,24 @@ export default function App() {
         throw new Error(verifyData.detail || 'Cashfree payment verification failed.');
       }
 
-      finalizeSettledMonument(verifyData, enforcedUsd, isLiveTest);
+      pendingCheckoutRef.current = null;
+      setPendingCheckoutToken('');
+      try {
+        await updateMediaDraft((current) => ({
+          ...current,
+          photos: [],
+          video: null,
+          voice: null,
+          targetToken: '',
+          pendingOrder: null,
+        }));
+      } catch (error) {
+        console.error('Could not clear the completed media checkout draft.', error);
+        setMediaUploadError(error.message || 'The completed media draft could not be cleared.');
+      }
+      const tributeRes = await fetch(`${API_URL}/api/tributes/${encodeURIComponent(orderData.token)}`);
+      const tributeData = tributeRes.ok ? await tributeRes.json() : {};
+      finalizeSettledMonument({ ...verifyData, ...tributeData }, enforcedUsd, isLiveTest);
     } catch (err) {
       setPaymentError(err.message || 'Unable to complete Cashfree payment.');
     } finally {
@@ -3314,31 +3552,61 @@ const stripAndCompressImage = (file) =>
     img.src = url;
   });
 
-  const savedMediaPhotos = Array.isArray(settledData?.photos) && settledData.photos.length > 0
-    ? settledData.photos
-    : settledData?.photo_url
-      ? [{ url: settledData.photo_url, caption: '' }]
-      : [];
+  const savedMediaPhotos = useMemo(
+    () =>
+      Array.isArray(settledData?.photos) && settledData.photos.length > 0
+        ? settledData.photos
+        : settledData?.photo_url
+          ? [{ url: settledData.photo_url, caption: '' }]
+          : [],
+    [settledData],
+  );
   const savedMediaPhotosRef = useRef(savedMediaPhotos);
   savedMediaPhotosRef.current = savedMediaPhotos;
-  const displayedMediaPhotos = [
-    ...savedMediaPhotos.map((photo) => ({
-      ...photo,
-      source: 'saved',
-      mediaKey: photo.public_id || `legacy:${photo.url}`,
-    })),
-    ...(
-      mediaDraft.targetToken && mediaDraft.targetToken !== (settledData?.token || '')
-        ? []
-        : mediaDraft.photos
-    ).map((photo) => ({
-      ...photo,
-      source: 'staged',
-      mediaKey: photo.id,
-    })),
-  ];
   const mediaDraftBelongsToView =
-    !mediaDraft.targetToken || mediaDraft.targetToken === (settledData?.token || '');
+    !mediaDraft.targetToken ||
+    mediaDraft.targetToken === (settledData?.token || '') ||
+    mediaDraft.targetToken === pendingCheckoutToken;
+  const displayedMediaPhotos = useMemo(
+    () => [
+      ...savedMediaPhotos.map((photo) => ({
+        ...photo,
+        status: 'attached',
+        source: 'saved',
+        mediaKey: photo.public_id || `legacy:${photo.url}`,
+      })),
+      ...(mediaDraftBelongsToView ? mediaDraft.photos : []).map((photo) => ({
+        ...photo,
+        url: photo.uploaded?.url || '',
+        source: 'staged',
+        mediaKey: photo.id,
+      })),
+    ],
+    [mediaDraft.photos, mediaDraftBelongsToView, savedMediaPhotos],
+  );
+  const creatorPreviewVideo = useMemo(() => {
+    if (settledData?.video_url) {
+      return {
+        url: settledData.video_url,
+        duration: settledData.video_duration,
+        source: 'saved',
+        status: 'attached',
+      };
+    }
+    if (mediaDraft.video && mediaDraftBelongsToView) {
+      return { ...mediaDraft.video, source: 'staged' };
+    }
+    return null;
+  }, [mediaDraft.video, mediaDraftBelongsToView, settledData]);
+  const creatorPreviewVoice = useMemo(() => {
+    if (settledData?.audio_url) {
+      return { url: settledData.audio_url, source: 'saved', status: 'attached' };
+    }
+    if (mediaDraft.voice && mediaDraftBelongsToView) {
+      return { ...mediaDraft.voice, source: 'staged' };
+    }
+    return null;
+  }, [mediaDraft.voice, mediaDraftBelongsToView, settledData]);
 
   const updateMediaDraft = useCallback((updater) => {
     const operation = mediaDraftWriteQueueRef.current.catch(() => {}).then(async () => {
@@ -3374,6 +3642,24 @@ const stripAndCompressImage = (file) =>
     });
   }, [settledData?.token]);
 
+  const syncStagedPhotoOrder = useCallback(async (token, photos) => {
+    if (!token || !photos.length || photos.some((photo) => photo.status !== 'attached')) return;
+    const response = await fetch(`${API_URL}/api/tributes/${encodeURIComponent(token)}/photos`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        key: getOwnerKey(),
+        photos: photos.map((photo) => ({
+          public_id: photo.uploaded?.public_id,
+          caption: photo.caption || '',
+        })),
+      }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.detail || 'Could not save photo order and captions.');
+    if (settledData?.token === token) syncSettledMedia({ photos: data.photos });
+  }, [settledData, syncSettledMedia]);
+
   const handleStagePhoto = async (rawFile) => {
     if (!rawFile) return;
     if (!mediaDraftBelongsToView) {
@@ -3381,7 +3667,7 @@ const stripAndCompressImage = (file) =>
       return;
     }
     if (!mediaDraftStorageAvailable) {
-      setMediaUploadError(T.media_storage_error);
+      setMediaUploadError(makeT(lang).media_storage_error);
       return;
     }
     if (savedMediaPhotos.length + mediaDraftRef.current.photos.length >= 5) {
@@ -3405,6 +3691,7 @@ const stripAndCompressImage = (file) =>
             id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
             file,
             caption: '',
+            status: 'queued',
           },
         ],
       }));
@@ -3455,6 +3742,7 @@ const stripAndCompressImage = (file) =>
           id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
           file,
           duration: metadata.duration,
+          status: 'queued',
         },
       }));
     } catch (error) {
@@ -3462,6 +3750,53 @@ const stripAndCompressImage = (file) =>
     } finally {
       mediaStagingRef.current = false;
       setMediaStagingBusy(false);
+    }
+  };
+
+  const handleStageVoice = async (blob) => {
+    if (!blob) {
+      const currentVoice = mediaDraftRef.current.voice;
+      const token = mediaUploadTargetToken || settledData?.token;
+      if (currentVoice?.status === 'attached' && token) {
+        const response = await fetch(
+          `${API_URL}/api/tributes/${encodeURIComponent(token)}/audio/delete`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ key: getOwnerKey() }),
+          }
+        );
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.detail || 'Could not remove the uploaded voice note.');
+      }
+      await updateMediaDraft((draft) => ({ ...draft, voice: null }));
+      setMediaUploadError('');
+      setPaymentError('');
+      return;
+    }
+    if (!mediaDraftStorageAvailable) {
+      setMediaUploadError(T.media_storage_error);
+      throw new Error(T.media_storage_error);
+    }
+    if (blob.size > 3 * 1024 * 1024) {
+      setMediaUploadError(T.media_voice_size_error);
+      throw new Error(T.media_voice_size_error);
+    }
+    try {
+      await updateMediaDraft((draft) => ({
+        ...draft,
+        targetToken: settledData?.token || draft.targetToken,
+        voice: {
+          id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
+          file: blob,
+          status: 'queued',
+        },
+      }));
+      setMediaUploadError('');
+      setPaymentError('');
+    } catch (error) {
+      setMediaUploadError(error.message || T.media_storage_error);
+      throw error;
     }
   };
 
@@ -3496,7 +3831,7 @@ const stripAndCompressImage = (file) =>
     }
     try {
       if (current[index].source === 'staged') {
-        await updateMediaDraft((draft) => {
+        const updated = await updateMediaDraft((draft) => {
           const photos = [...draft.photos];
           const stagedIndex = photos.findIndex((photo) => photo.id === current[index].id);
           const stagedTarget = photos.findIndex((photo) => photo.id === current[targetIndex].id);
@@ -3504,6 +3839,7 @@ const stripAndCompressImage = (file) =>
           [photos[stagedIndex], photos[stagedTarget]] = [photos[stagedTarget], photos[stagedIndex]];
           return { ...draft, photos };
         });
+        await syncStagedPhotoOrder(mediaUploadTargetToken || settledData?.token, updated.photos);
       } else {
         const firstKey = current[index].mediaKey;
         const secondKey = current[targetIndex].mediaKey;
@@ -3526,10 +3862,13 @@ const stripAndCompressImage = (file) =>
     const cleanCaption = caption.slice(0, 120);
     try {
       if (photo.source === 'staged') {
-        await updateMediaDraft((draft) => ({
+        const updated = await updateMediaDraft((draft) => ({
           ...draft,
           photos: draft.photos.map((item) => (item.id === photo.id ? { ...item, caption: cleanCaption } : item)),
         }));
+        if (photo.status === 'attached') {
+          await syncStagedPhotoOrder(mediaUploadTargetToken || settledData?.token, updated.photos);
+        }
       } else {
         await updateSavedPhotoList((photos) =>
           photos.map((item) =>
@@ -3547,6 +3886,18 @@ const stripAndCompressImage = (file) =>
   const removeMediaPhoto = async (photo) => {
     try {
       if (photo.source === 'staged') {
+        if (photo.status === 'attached' && mediaUploadTargetToken) {
+          const response = await fetch(
+            `${API_URL}/api/tributes/${encodeURIComponent(mediaUploadTargetToken)}/photos/delete`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ key: getOwnerKey(), public_id: photo.uploaded?.public_id }),
+            }
+          );
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(data.detail || 'Could not remove this uploaded photo.');
+        }
         await updateMediaDraft((draft) => ({
           ...draft,
           photos: draft.photos.filter((item) => item.id !== photo.id),
@@ -3570,13 +3921,46 @@ const stripAndCompressImage = (file) =>
     }
   };
 
-  const uploadStagedMedia = useCallback(async (token) => {
-    if (!token || mediaUploadLockRef.current) return;
-    const draft = mediaDraftRef.current;
-    if (!draft.photos.length && !draft.video) return;
-    if (!mediaDraftStorageAvailable) {
-      setMediaUploadError(T.media_storage_error);
+  const removeFirstPendingMedia = async () => {
+    const pendingPhoto =
+      mediaDraftRef.current.photos.find((photo) => photo.status !== 'attached') ||
+      mediaDraftRef.current.photos[0];
+    if (pendingPhoto) {
+      await removeMediaPhoto({ ...pendingPhoto, source: 'staged' });
+      setPaymentError('');
+      setMediaUploadError('');
       return;
+    }
+    if (mediaDraftRef.current.video) {
+      if (mediaDraftRef.current.video.status === 'attached' && mediaUploadTargetToken) {
+        const response = await fetch(
+          `${API_URL}/api/tributes/${encodeURIComponent(mediaUploadTargetToken)}/video`,
+          {
+            method: 'DELETE',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ key: getOwnerKey() }),
+          }
+        );
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.detail || 'Could not remove the uploaded video.');
+      }
+      await updateMediaDraft((draft) => ({ ...draft, video: null }));
+      setPaymentError('');
+      setMediaUploadError('');
+      return;
+    }
+    if (mediaDraftRef.current.voice) {
+      await handleStageVoice(null);
+    }
+  };
+
+  const uploadStagedMedia = useCallback(async (token) => {
+    if (!token || mediaUploadLockRef.current) return false;
+    const draft = mediaDraftRef.current;
+    if (!draft.photos.length && !draft.video && !draft.voice) return true;
+    if (!mediaDraftStorageAvailable) {
+      setMediaUploadError(makeT(lang).media_storage_error);
+      return false;
     }
     mediaUploadLockRef.current = true;
     setMediaUploadBusy(true);
@@ -3591,9 +3975,16 @@ const stripAndCompressImage = (file) =>
       if (mediaDraftRef.current.targetToken !== token) {
         await updateMediaDraft((current) => ({ ...current, targetToken: token }));
       }
-      while (mediaDraftRef.current.photos.length) {
-        const photo = mediaDraftRef.current.photos[0];
-        photoNumber += 1;
+      while (mediaDraftRef.current.photos.some((photo) => photo.status !== 'attached')) {
+        const photo = mediaDraftRef.current.photos.find((item) => item.status !== 'attached');
+        photoNumber = mediaDraftRef.current.photos.indexOf(photo) + 1;
+        mediaUploadItemRef.current = { kind: 'photo', id: photo.id };
+        await updateMediaDraft((current) => ({
+          ...current,
+          photos: current.photos.map((item) =>
+            item.id === photo.id ? { ...item, status: 'uploading' } : item
+          ),
+        }));
         setMediaUploadStatus(
           strings.media_uploading_photo
             .replace('{current}', String(photoNumber))
@@ -3611,17 +4002,12 @@ const stripAndCompressImage = (file) =>
 
           const form = new FormData();
           form.append('file', photo.file, photo.file.name || 'photo.jpg');
-          form.append('api_key', sign.api_key);
-          form.append('timestamp', String(sign.timestamp));
-          form.append('signature', sign.signature);
-          form.append('folder', sign.folder);
-          form.append('public_id', sign.public_id);
-          form.append('overwrite', sign.overwrite || 'false');
-          form.append('allowed_formats', sign.allowed_formats);
-          if (sign.moderation) form.append('moderation', sign.moderation);
+          appendCloudinarySignedParams(form, sign);
           const uploaded = await uploadCloudinaryFile(
             `https://api.cloudinary.com/v1_1/${sign.cloud_name}/image/upload`,
-            form
+            form,
+            undefined,
+            45000
           );
           uploadedAsset = {
             url: uploaded.secure_url,
@@ -3631,7 +4017,14 @@ const stripAndCompressImage = (file) =>
           await updateMediaDraft((current) => ({
             ...current,
             photos: current.photos.map((item) =>
-              item.id === photo.id ? { ...item, uploaded: uploadedAsset } : item
+              item.id === photo.id ? { ...item, uploaded: uploadedAsset, status: 'uploaded' } : item
+            ),
+          }));
+        } else {
+          await updateMediaDraft((current) => ({
+            ...current,
+            photos: current.photos.map((item) =>
+              item.id === photo.id ? { ...item, status: 'uploading' } : item
             ),
           }));
         }
@@ -3643,14 +4036,25 @@ const stripAndCompressImage = (file) =>
         const saved = await saveResponse.json().catch(() => ({}));
         if (!saveResponse.ok) throw new Error(saved.detail || 'Photo uploaded but could not be attached.');
         syncSettledMedia({ photos: saved.photos });
+        mediaUploadItemRef.current = null;
         await updateMediaDraft((current) => ({
           ...current,
-          photos: current.photos.filter((item) => item.id !== photo.id),
+          photos:
+            settledData?.token === token
+              ? current.photos.filter((item) => item.id !== photo.id)
+              : current.photos.map((item) =>
+                  item.id === photo.id ? { ...item, status: 'attached' } : item
+                ),
         }));
       }
 
       const videoDraft = mediaDraftRef.current.video;
-      if (videoDraft) {
+      if (videoDraft && videoDraft.status !== 'attached') {
+        mediaUploadItemRef.current = { kind: 'video', id: videoDraft.id };
+        await updateMediaDraft((current) => ({
+          ...current,
+          video: current.video ? { ...current.video, status: 'uploading' } : current.video,
+        }));
         setMediaUploadIsVideo(true);
         setMediaUploadPercent(0);
         setMediaUploadStatus(strings.media_uploading_video.replace('{percent}', '0'));
@@ -3665,14 +4069,7 @@ const stripAndCompressImage = (file) =>
           if (!signResponse.ok) throw new Error(sign.detail || 'Could not sign the video upload.');
           const form = new FormData();
           form.append('file', videoDraft.file, videoDraft.file.name);
-          form.append('api_key', sign.api_key);
-          form.append('timestamp', String(sign.timestamp));
-          form.append('signature', sign.signature);
-          form.append('folder', sign.folder);
-          form.append('public_id', sign.public_id);
-          form.append('overwrite', sign.overwrite || 'false');
-          form.append('allowed_formats', sign.allowed_formats);
-          if (sign.moderation) form.append('moderation', sign.moderation);
+          appendCloudinarySignedParams(form, sign);
           const uploaded = await uploadCloudinaryFile(
             `https://api.cloudinary.com/v1_1/${sign.cloud_name}/video/upload`,
             form,
@@ -3689,7 +4086,14 @@ const stripAndCompressImage = (file) =>
           };
           await updateMediaDraft((current) => ({
             ...current,
-            video: current.video ? { ...current.video, uploaded: uploadedAsset } : current.video,
+            video: current.video
+              ? { ...current.video, uploaded: uploadedAsset, status: 'uploaded' }
+              : current.video,
+          }));
+        } else {
+          await updateMediaDraft((current) => ({
+            ...current,
+            video: current.video ? { ...current.video, status: 'uploading' } : current.video,
           }));
         }
         const saveResponse = await fetch(`${API_URL}/api/tributes/${encToken}/video`, {
@@ -3704,17 +4108,115 @@ const stripAndCompressImage = (file) =>
           video_public_id: saved.video_public_id,
           video_duration: saved.video_duration,
         });
-        await updateMediaDraft((current) => ({ ...current, video: null }));
+        mediaUploadItemRef.current = null;
+        await updateMediaDraft((current) => ({
+          ...current,
+          video:
+            settledData?.token === token
+              ? null
+              : current.video
+                ? { ...current.video, status: 'attached' }
+                : null,
+        }));
+      }
+      const voiceDraft = mediaDraftRef.current.voice;
+      if (voiceDraft && voiceDraft.status !== 'attached') {
+        mediaUploadItemRef.current = { kind: 'voice', id: voiceDraft.id };
+        await updateMediaDraft((current) => ({
+          ...current,
+          voice: current.voice ? { ...current.voice, status: 'uploading' } : current.voice,
+        }));
+        setMediaUploadIsVideo(true);
+        setMediaUploadPercent(0);
+        setMediaUploadStatus(strings.media_uploading_voice.replace('{percent}', '0'));
+        let uploadedAsset = voiceDraft.uploaded || null;
+        if (!uploadedAsset?.url) {
+          const signResponse = await fetch(`${API_URL}/api/tributes/${encToken}/audio-sign`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ key }),
+          });
+          const sign = await signResponse.json().catch(() => ({}));
+          if (!signResponse.ok) throw new Error(sign.detail || 'Could not sign the voice-note upload.');
+          const extension = voiceDraft.file.type.includes('mp4') ? 'mp4' : 'webm';
+          const form = new FormData();
+          form.append('file', voiceDraft.file, `voice.${extension}`);
+          appendCloudinarySignedParams(form, sign);
+          const uploaded = await uploadCloudinaryFile(
+            `https://api.cloudinary.com/v1_1/${sign.cloud_name}/video/upload`,
+            form,
+            (percent) => {
+              setMediaUploadPercent(percent);
+              setMediaUploadStatus(strings.media_uploading_voice.replace('{percent}', String(percent)));
+            },
+            45000
+          );
+          uploadedAsset = {
+            url: uploaded.secure_url,
+            public_id: uploaded.public_id || sign.signed_params.public_id,
+            resource_type: uploaded.resource_type || 'video',
+          };
+          await updateMediaDraft((current) => ({
+            ...current,
+            voice: current.voice
+              ? { ...current.voice, uploaded: uploadedAsset, status: 'uploaded' }
+              : current.voice,
+          }));
+        }
+        const saveResponse = await fetch(`${API_URL}/api/tributes/${encToken}/audio`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ key, url: uploadedAsset.url }),
+        });
+        const saved = await saveResponse.json().catch(() => ({}));
+        if (!saveResponse.ok) throw new Error(saved.detail || 'Voice note uploaded but could not be attached.');
+        syncSettledMedia({ audio_url: uploadedAsset.url });
+        mediaUploadItemRef.current = null;
+        await updateMediaDraft((current) => ({
+          ...current,
+          voice:
+            settledData?.token === token
+              ? null
+              : current.voice
+                ? { ...current.voice, status: 'attached' }
+                : null,
+        }));
+      }
+      if (settledData?.token !== token) {
+        await syncStagedPhotoOrder(token, mediaDraftRef.current.photos);
       }
       setMediaUploadStatus(strings.media_upload_complete);
+      return true;
     } catch (error) {
-      console.error('Media upload failed; staged files remain in IndexedDB.', error);
+      const failedItem = mediaUploadItemRef.current;
+      if (failedItem) {
+        await updateMediaDraft((current) => ({
+          ...current,
+          photos:
+            failedItem.kind === 'photo'
+              ? current.photos.map((item) =>
+                  item.id === failedItem.id ? { ...item, status: 'failed' } : item
+                )
+              : current.photos,
+          video:
+            failedItem.kind === 'video' && current.video?.id === failedItem.id
+              ? { ...current.video, status: 'failed' }
+              : current.video,
+          voice:
+            failedItem.kind === 'voice' && current.voice?.id === failedItem.id
+              ? { ...current.voice, status: 'failed' }
+              : current.voice,
+        }));
+      }
+      mediaUploadItemRef.current = null;
+      setMediaUploadStatus(strings.media_upload_failed);
       setMediaUploadError(error.message || strings.media_upload_failed);
+      return false;
     } finally {
       mediaUploadLockRef.current = false;
       setMediaUploadBusy(false);
     }
-  }, [lang, mediaDraftStorageAvailable, syncSettledMedia, updateMediaDraft]);
+  }, [lang, mediaDraftStorageAvailable, settledData?.token, syncSettledMedia, syncStagedPhotoOrder, updateMediaDraft]);
 
   useEffect(() => {
     if (
@@ -3723,12 +4225,13 @@ const stripAndCompressImage = (file) =>
       !mediaDraftReady ||
       mediaUploadLockRef.current
     ) return;
-    if (!mediaDraft.photos.length && !mediaDraft.video) return;
+    if (!mediaDraft.photos.length && !mediaDraft.video?.id && !mediaDraft.voice?.id) return;
     setMediaPanelOpen(true);
     uploadStagedMedia(settledData.token);
   }, [
     mediaDraft.photos.length,
     mediaDraft.video?.id,
+    mediaDraft.voice?.id,
     mediaDraftReady,
     mediaUploadTargetToken,
     settledData?.token,
@@ -3763,6 +4266,8 @@ const stripAndCompressImage = (file) =>
       ? {
           file: mediaDraft.video.file,
           duration: mediaDraft.video.duration,
+          status: mediaDraft.video.status,
+          uploaded: mediaDraft.video.uploaded,
           saved: false,
         }
       : null;
@@ -3850,6 +4355,22 @@ const stripAndCompressImage = (file) =>
                           <MediaPhotoPreview file={photo.file} url={photo.url} alt={photo.caption || ''} />
                         </div>
                         <div className="space-y-2 p-2">
+                          {photo.source === 'staged' && (
+                            <span
+                              className={`inline-flex rounded-full border px-2 py-0.5 text-[9px] ${
+                                getMediaUploadStatus(photo) === 'failed'
+                                  ? 'border-rose-300/30 text-rose-200'
+                                  : 'border-[#D4AF37]/25 text-[#FDE68A]'
+                              }`}
+                            >
+                              {({
+                                queued: T.media_status_queued,
+                                uploading: T.media_status_uploading,
+                                uploaded: T.media_status_uploaded,
+                                failed: T.media_status_failed,
+                              })[getMediaUploadStatus(photo)] || T.media_status_queued}
+                            </span>
+                          )}
                           <input
                             type="text"
                             maxLength={120}
@@ -3931,16 +4452,40 @@ const stripAndCompressImage = (file) =>
                   <div className="min-w-0 flex-1 text-[10px] text-[#FAF6EE]/55">
                     <p className="truncate">{visibleVideo.file?.name || T.media_film_title}</p>
                     <p>{formatVideoDuration(visibleVideo.duration)} / 1:00</p>
+                    {!visibleVideo.saved && (
+                      <p className={visibleVideo.status === 'failed' ? 'text-rose-200' : 'text-[#FDE68A]'}>
+                        {({
+                          queued: T.media_status_queued,
+                          uploading: T.media_status_uploading,
+                          uploaded: T.media_status_uploaded,
+                          failed: T.media_status_failed,
+                        })[getMediaUploadStatus(visibleVideo)] || T.media_status_queued}
+                      </p>
+                    )}
                   </div>
                   <button
                     type="button"
                     disabled={mediaUploadBusy}
-                    onClick={() => {
+                    onClick={async () => {
                       if (visibleVideo.saved) deleteSavedVideo();
                       else {
-                        updateMediaDraft((draft) => ({ ...draft, video: null })).catch((error) =>
-                          setMediaUploadError(error.message || 'Could not remove the staged video.')
-                        );
+                        try {
+                          if (visibleVideo.status === 'attached' && mediaUploadTargetToken) {
+                            const response = await fetch(
+                              `${API_URL}/api/tributes/${encodeURIComponent(mediaUploadTargetToken)}/video`,
+                              {
+                                method: 'DELETE',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ key: getOwnerKey() }),
+                              }
+                            );
+                            const data = await response.json().catch(() => ({}));
+                            if (!response.ok) throw new Error(data.detail || 'Could not remove the uploaded video.');
+                          }
+                          await updateMediaDraft((draft) => ({ ...draft, video: null }));
+                        } catch (error) {
+                          setMediaUploadError(error.message || 'Could not remove the staged video.');
+                        }
                       }
                     }}
                     className="rounded-md px-2 py-1 text-[10px] text-rose-200/75 hover:text-rose-100 disabled:opacity-40"
@@ -3950,6 +4495,31 @@ const stripAndCompressImage = (file) =>
                 </div>
               )}
             </div>
+
+            {!settledData?.token && (
+              <div className="mt-3 rounded-xl border border-[#D4AF37]/20 bg-[#07080B] p-3">
+                <p className="mb-2 text-[11px] text-[#FAF6EE]/70">
+                  {T.media_voice_note} · {T.media_voice_limit}
+                </p>
+                <VoiceNoteRecorder
+                  key={mediaDraft.voice?.id || 'voice-empty'}
+                  stageOnly
+                  initialBlob={mediaDraft.voice?.file || null}
+                  translations={T}
+                  onStage={handleStageVoice}
+                />
+                {mediaDraft.voice && (
+                  <p className={`mt-2 text-[10px] ${mediaDraft.voice.status === 'failed' ? 'text-rose-200' : 'text-[#FDE68A]'}`}>
+                    {({
+                      queued: T.media_status_queued,
+                      uploading: T.media_status_uploading,
+                      uploaded: T.media_status_uploaded,
+                      failed: T.media_status_failed,
+                    })[getMediaUploadStatus(mediaDraft.voice)] || T.media_status_queued}
+                  </p>
+                )}
+              </div>
+            )}
 
             {(mediaUploadBusy || mediaUploadStatus) && (
               <div className="mt-3 rounded-lg border border-[#D4AF37]/20 bg-[#050507]/70 p-2.5">
@@ -3962,16 +4532,29 @@ const stripAndCompressImage = (file) =>
             {mediaUploadError && (
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-400/25 bg-rose-500/5 p-2.5">
                 <p className="text-[11px] text-rose-200">{mediaUploadError}</p>
-                {settledData?.token === mediaUploadTargetToken &&
-                  (mediaDraft.photos.length > 0 || mediaDraft.video) && (
-                    <button
-                      type="button"
-                      disabled={mediaUploadBusy}
-                      onClick={() => uploadStagedMedia(settledData.token)}
-                      className="rounded-lg border border-[#D4AF37]/35 px-3 py-1.5 text-[10px] font-semibold text-[#FDE68A] disabled:opacity-50"
-                    >
-                      {T.media_retry}
-                    </button>
+                {(settledData?.token === mediaUploadTargetToken ||
+                  pendingCheckoutToken === mediaUploadTargetToken) &&
+                  (mediaDraft.photos.length > 0 || mediaDraft.video || mediaDraft.voice) && (
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={mediaUploadBusy}
+                        onClick={() => uploadStagedMedia(mediaUploadTargetToken)}
+                        className="rounded-lg border border-[#D4AF37]/35 px-3 py-1.5 text-[10px] font-semibold text-[#FDE68A] disabled:opacity-50"
+                      >
+                        {T.media_retry_failed}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={mediaUploadBusy}
+                        onClick={() => removeFirstPendingMedia().catch((error) =>
+                          setMediaUploadError(error.message || 'Could not remove the failed item.')
+                        )}
+                        className="rounded-lg border border-rose-300/25 px-3 py-1.5 text-[10px] font-semibold text-rose-200 disabled:opacity-50"
+                      >
+                        {T.media_remove_failed}
+                      </button>
+                    </div>
                   )}
               </div>
             )}
@@ -5094,6 +5677,8 @@ const stripAndCompressImage = (file) =>
                 </div>
               )}
 
+              {!settledData?.token && <div className="mb-4">{renderMediaManager()}</div>}
+
               <button
                 type="button"
                 disabled={processingPayment || processingLiveTest || mediaStagingBusy}
@@ -5599,6 +6184,16 @@ const stripAndCompressImage = (file) =>
                   <p className="text-sm font-serif text-[#FDE68A] mb-5 [text-shadow:0_2px_10px_rgba(0,0,0,0.98)]">
                     Devotedly yours, {senderName || 'Sender'}
                   </p>
+                  <CreatorMediaPreview
+                    photos={displayedMediaPhotos}
+                    video={creatorPreviewVideo}
+                    voice={creatorPreviewVoice}
+                    audioUrl={settledData?.audio_url}
+                    translations={T}
+                    onPlay={pauseSymphonyForFilm}
+                    onPause={resumeSymphonyAfterFilm}
+                    onEnded={resumeSymphonyAfterFilm}
+                  />
                   <button
                     type="button"
                     onClick={() => {
@@ -5697,11 +6292,12 @@ const stripAndCompressImage = (file) =>
             <div className="mb-3">{renderMediaManager()}</div>
 
                 <div className="mb-3 p-3 rounded-xl border border-[#D4AF37]/25 bg-[#07080B] text-left">
-                  <p className="text-[11px] text-[#FAF6EE]/75 mb-2">Add a voice note (optional, up to 20 seconds).</p>
+                  <p className="text-[11px] text-[#FAF6EE]/75 mb-2">{T.media_voice_note} · 20s</p>
                   <VoiceNoteRecorder
                     token={settledData.token}
                     hasAudio={Boolean(settledData.audio_url)}
                     onSaved={(url) => setSettledData((d) => (d ? { ...d, audio_url: url } : d))}
+                    translations={T}
                   />
                 </div>
 
