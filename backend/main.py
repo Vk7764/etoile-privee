@@ -155,8 +155,12 @@ CREATE TABLE IF NOT EXISTS tributes (
     status TEXT NOT NULL DEFAULT 'PENDING',
     created_at TEXT NOT NULL,
     verified_at TEXT,
+    owner_hash TEXT,
     pre_reveal_mode TEXT NOT NULL DEFAULT 'none',
-    pre_reveal_responses TEXT
+    pre_reveal_responses TEXT,
+    pre_reveal_status TEXT NOT NULL DEFAULT 'not_opened',
+    pre_reveal_opened_at TEXT,
+    pre_reveal_updated_at TEXT
 )
 """
 
@@ -199,6 +203,9 @@ def init_db():
             db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS secondary_occasion TEXT")
             db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS pre_reveal_mode TEXT NOT NULL DEFAULT 'none'")
             db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS pre_reveal_responses TEXT")
+            db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS pre_reveal_status TEXT NOT NULL DEFAULT 'not_opened'")
+            db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS pre_reveal_opened_at TEXT")
+            db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS pre_reveal_updated_at TEXT")
             db_execute(conn, REPLIES_TABLE_SQL)
             db_execute(conn, IDEMPOTENCY_TABLE_SQL)
         return
@@ -230,8 +237,12 @@ def init_db():
             "status",
             "created_at",
             "verified_at",
+            "owner_hash",
             "pre_reveal_mode",
             "pre_reveal_responses",
+            "pre_reveal_status",
+            "pre_reveal_opened_at",
+            "pre_reveal_updated_at",
         }
 
         # Detect any old NOT NULL columns (like charged_currency) and rebuild cleanly
@@ -275,6 +286,9 @@ def init_db():
             ("secondary_occasion", "TEXT"),
             ("pre_reveal_mode", "TEXT NOT NULL DEFAULT 'none'"),
             ("pre_reveal_responses", "TEXT"),
+            ("pre_reveal_status", "TEXT NOT NULL DEFAULT 'not_opened'"),
+            ("pre_reveal_opened_at", "TEXT"),
+            ("pre_reveal_updated_at", "TEXT"),
         ]
         conn.execute(REPLIES_TABLE_SQL)
         conn.execute(IDEMPOTENCY_TABLE_SQL)
@@ -327,6 +341,7 @@ class PreRevealAnswer(BaseModel):
 class PreRevealResponsesRequest(BaseModel):
     answers: list[PreRevealAnswer] = Field(default_factory=list, max_length=10)
     mood: Optional[str] = Field(default=None, max_length=120)
+    status: Optional[Literal["opened", "in_progress", "completed", "skipped_all"]] = None
 
 
 def _ist_today() -> str:
@@ -800,6 +815,9 @@ def get_verified_tribute(token: str):
             "locale": row["locale"] or "en",
             "pre_reveal_mode": row["pre_reveal_mode"] or "none",
             "pre_reveal_responses": _parse_pre_reveal_responses(row["pre_reveal_responses"]),
+            "pre_reveal_status": row["pre_reveal_status"] or "not_opened",
+            "pre_reveal_opened_at": row["pre_reveal_opened_at"],
+            "pre_reveal_updated_at": row["pre_reveal_updated_at"],
             "amount_usd": row["amount_usd"],
             "show_amount": False,
             "is_live_test": (row["amount_subunits"] == 100 and row["currency"] == "INR"),
@@ -834,6 +852,9 @@ def get_verified_tribute(token: str):
         "locale": row["locale"] or "en",
         "pre_reveal_mode": row["pre_reveal_mode"] or "none",
         "pre_reveal_responses": _parse_pre_reveal_responses(row["pre_reveal_responses"]),
+        "pre_reveal_status": row["pre_reveal_status"] or "not_opened",
+        "pre_reveal_opened_at": row["pre_reveal_opened_at"],
+        "pre_reveal_updated_at": row["pre_reveal_updated_at"],
         "is_live_test": (row["amount_subunits"] == 100 and row["currency"] == "INR"),
     }
 
@@ -841,11 +862,16 @@ def get_verified_tribute(token: str):
 @app.post("/api/tribute/{serial}/responses")
 def submit_pre_reveal_responses(serial: str, payload: PreRevealResponsesRequest, request: Request):
     with db_session() as conn:
-        row = db_fetchone(
-            conn,
-            "SELECT token, status, pre_reveal_mode FROM tributes WHERE serial_id = ?",
-            (serial,),
-        )
+        select_sql = """
+            SELECT token, status, owner_hash, pre_reveal_mode, pre_reveal_responses,
+                   pre_reveal_status, pre_reveal_opened_at, pre_reveal_updated_at
+            FROM tributes WHERE serial_id = ?
+        """
+        if USE_POSTGRES:
+            row = db_fetchone(conn, select_sql.rstrip() + " FOR UPDATE", (serial,))
+        else:
+            conn.execute("BEGIN IMMEDIATE")
+            row = db_fetchone(conn, select_sql, (serial,))
         if not row:
             raise HTTPException(status_code=404, detail="Tribute record not found.")
 
@@ -856,6 +882,14 @@ def submit_pre_reveal_responses(serial: str, payload: PreRevealResponsesRequest,
             raise HTTPException(status_code=403, detail="This tribute has not been settled yet.")
         if (row["pre_reveal_mode"] or "none") == "none":
             raise HTTPException(status_code=409, detail="Pre-reveal questions are not enabled for this tribute.")
+        owner_key = request.headers.get("x-vault-key", "").strip()
+        if owner_key and row["owner_hash"] and hmac.compare_digest(_owner_hash(owner_key), row["owner_hash"]):
+            return {
+                "ok": True,
+                "recording": False,
+                "reason": "sender_preview",
+                "status": row["pre_reveal_status"] or "not_opened",
+            }
 
         answers = []
         for answer in payload.answers:
@@ -869,18 +903,70 @@ def submit_pre_reveal_responses(serial: str, payload: PreRevealResponsesRequest,
                 }
             )
 
+        existing_data = _parse_pre_reveal_responses(row["pre_reveal_responses"]) or {}
+        existing_answers = existing_data.get("answers")
+        if not isinstance(existing_answers, list):
+            existing_answers = []
+        current_status = row["pre_reveal_status"] or "not_opened"
+        if current_status == "not_opened" and (existing_answers or existing_data.get("mood") is not None):
+            current_status = "in_progress"
+
+        requested_status = payload.status
+        if requested_status is None:
+            requested_status = (
+                "completed"
+                if payload.mood is not None
+                else "in_progress"
+                if answers
+                else "opened"
+            )
+
+        if current_status == "completed" or (
+            current_status == "skipped_all" and requested_status != "completed"
+        ):
+            return {
+                "ok": True,
+                "recording": False,
+                "status": current_status,
+                "updated_at": row["pre_reveal_updated_at"],
+            }
+
+        status_order = {
+            "not_opened": 0,
+            "opened": 1,
+            "in_progress": 2,
+            "skipped_all": 3,
+            "completed": 4,
+        }
+        new_status = max(
+            (current_status, requested_status),
+            key=lambda status: status_order.get(status, 0),
+        )
+        merged_answers = answers if len(answers) >= len(existing_answers) else existing_answers
+        mood = payload.mood
+        if mood is None and requested_status != "completed":
+            mood = existing_data.get("mood")
+
+        now = datetime.now(timezone.utc).isoformat()
         responses_json = json.dumps(
-            {"answers": answers, "mood": payload.mood},
+            {"answers": merged_answers, "mood": mood},
             ensure_ascii=False,
             separators=(",", ":"),
         )
         db_execute(
             conn,
-            "UPDATE tributes SET pre_reveal_responses = ? WHERE serial_id = ?",
-            (responses_json, serial),
+            """
+            UPDATE tributes
+            SET pre_reveal_responses = ?,
+                pre_reveal_status = ?,
+                pre_reveal_opened_at = COALESCE(pre_reveal_opened_at, ?),
+                pre_reveal_updated_at = ?
+            WHERE serial_id = ?
+            """,
+            (responses_json, new_status, now, now, serial),
         )
 
-    return {"ok": True}
+    return {"ok": True, "recording": True, "status": new_status, "updated_at": now}
 
 
 def _get_reply(token: str):
@@ -1884,7 +1970,7 @@ def list_owner_tributes(key: str):
         "SELECT token, serial_id, recipient_name, sender_name, relationship, nickname, "
         "dedication_date, star_alignment, symphony_id, memory_note, message, "
         "amount_usd, amount_subunits, currency, show_amount, verified_at, occasion, photo_url, audio_url, unlock_at, secondary_occasion, "
-        "pre_reveal_mode, pre_reveal_responses "
+        "pre_reveal_mode, pre_reveal_responses, pre_reveal_status, pre_reveal_opened_at, pre_reveal_updated_at "
         "FROM tributes WHERE owner_hash = ? AND status = 'VERIFIED' "
         "ORDER BY verified_at DESC LIMIT 50"
     )
@@ -1903,6 +1989,7 @@ def list_owner_tributes(key: str):
         d["is_live_test"] = d["amount_subunits"] == 100 and d["currency"] == "INR"
         d["pre_reveal_mode"] = d.get("pre_reveal_mode") or "none"
         d["pre_reveal_responses"] = _parse_pre_reveal_responses(d.get("pre_reveal_responses"))
+        d["pre_reveal_status"] = d.get("pre_reveal_status") or "not_opened"
         d.pop("amount_subunits", None)
         d.pop("currency", None)
         items.append(d)

@@ -38,6 +38,7 @@ import {
   Smartphone,
   FlaskConical,
   Zap,
+  RefreshCw,
 } from 'lucide-react';
 import { OCCASIONS, getOccasion, getTributeMessages } from './occasions.js';
 import { getRevealConfig } from './reveals.js';
@@ -73,6 +74,22 @@ function getOwnerKey() {
     return k;
   } catch {
     return '';
+  }
+}
+
+function getInitialRecipientViewMode(token) {
+  if (!token) return 'editor';
+  try {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('sender_preview') === '1') return 'sender';
+    const ownerKey = localStorage.getItem(OWNER_KEY_STORAGE);
+    if (!ownerKey) return 'recipient';
+    const savedVault = JSON.parse(localStorage.getItem(VAULT_STORAGE_KEY) || '[]');
+    return Array.isArray(savedVault) && savedVault.some((item) => item?.token === token)
+      ? 'sender'
+      : 'checking';
+  } catch {
+    return 'recipient';
   }
 }
 
@@ -1387,6 +1404,14 @@ function PreRevealExperience({
   );
 }
 
+function SenderPreviewBadge({ label }) {
+  return (
+    <div className="relative z-20 rounded-full border border-[#D4AF37]/25 bg-[#050507]/70 px-3 py-1.5 text-center text-[10px] leading-relaxed text-[#FAF6EE]/55 backdrop-blur-sm">
+      {label}
+    </div>
+  );
+}
+
 export default function App() {
   const { tributeToken, callbackOrderId } = useMemo(() => {
     const params = new URLSearchParams(window.location.search);
@@ -1423,8 +1448,11 @@ export default function App() {
     }
   });
   const [vaultDrawerOpen, setVaultDrawerOpen] = useState(false);
+  const [vaultRefreshing, setVaultRefreshing] = useState(false);
+  const vaultRefreshInFlightRef = useRef(false);
 
   const [verifying, setVerifying] = useState(Boolean(tributeToken));
+  const [recipientViewMode, setRecipientViewMode] = useState(() => getInitialRecipientViewMode(tributeToken));
   const [verifiedTribute, setVerifiedTribute] = useState(null);
   const [verifyError, setVerifyError] = useState('');
   const [vaultOpened, setVaultOpened] = useState(false);
@@ -1466,6 +1494,7 @@ export default function App() {
   const [preRevealMood, setPreRevealMood] = useState(null);
   const [preRevealDismissed, setPreRevealDismissed] = useState(false);
   const preRevealTimerRef = useRef(null);
+  const preRevealOpenedForTokenRef = useRef('');
 
   const [processingPayment, setProcessingPayment] = useState(false);
   const [processingLiveTest, setProcessingLiveTest] = useState(false);
@@ -1655,6 +1684,20 @@ export default function App() {
     }
   }, []);
 
+  const refreshVaultWithFeedback = useCallback(async () => {
+    if (vaultRefreshInFlightRef.current) return;
+    vaultRefreshInFlightRef.current = true;
+    setVaultRefreshing(true);
+    try {
+      await refreshOwnerVault();
+    } catch (error) {
+      console.warn('Could not refresh the vault.', error);
+    } finally {
+      vaultRefreshInFlightRef.current = false;
+      setVaultRefreshing(false);
+    }
+  }, [refreshOwnerVault]);
+
   useEffect(() => {
     refreshOwnerVault().catch((error) => console.warn('Could not load the vault.', error));
   }, [refreshOwnerVault]);
@@ -1664,6 +1707,50 @@ export default function App() {
       refreshOwnerVault().catch((error) => console.warn('Could not refresh the vault.', error));
     }
   }, [refreshOwnerVault, vaultDrawerOpen]);
+
+  useEffect(() => {
+    if (!vaultDrawerOpen) return undefined;
+    const interval = setInterval(() => {
+      refreshVaultWithFeedback();
+    }, 12000);
+    return () => clearInterval(interval);
+  }, [refreshVaultWithFeedback, vaultDrawerOpen]);
+
+  useEffect(() => {
+    if (!tributeToken || !verifiedTribute || recipientViewMode !== 'checking') return undefined;
+    let ownerKey = '';
+    try {
+      ownerKey = localStorage.getItem(OWNER_KEY_STORAGE) || '';
+    } catch {
+      setRecipientViewMode('recipient');
+      return undefined;
+    }
+    if (!ownerKey) {
+      setRecipientViewMode('recipient');
+      return undefined;
+    }
+
+    let cancelled = false;
+    fetch(`${API_URL}/api/vault?key=${encodeURIComponent(ownerKey)}`)
+      .then((response) => {
+        if (!response.ok) throw new Error(`Could not check the vault owner (${response.status}).`);
+        return response.json();
+      })
+      .then((data) => {
+        if (cancelled) return;
+        const ownsTribute =
+          Array.isArray(data.items) && data.items.some((item) => item.token === tributeToken);
+        setRecipientViewMode(ownsTribute ? 'sender' : 'recipient');
+      })
+      .catch((error) => {
+        console.warn('Could not check whether this link belongs to the local vault.', error);
+        if (!cancelled) setRecipientViewMode('recipient');
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [recipientViewMode, tributeToken, verifiedTribute]);
 
   useEffect(() => {
     // Render free tier cold start ke liye: page khulte hi backend ko jagao
@@ -1948,31 +2035,72 @@ export default function App() {
     setPreRevealDismissed(true);
   };
 
-  const persistRecipientPreRevealResponses = (answers, mood) => {
+  const persistRecipientPreRevealResponses = useCallback((answers, mood, status) => {
     const serial = verifiedTribute?.serial_id;
     const token = verifiedTribute?.token;
-    if (!serial || !token || recipientPreRevealMode === 'none') return;
+    if (
+      !tributeToken ||
+      recipientViewMode !== 'recipient' ||
+      !serial ||
+      !token ||
+      recipientPreRevealMode === 'none'
+    ) {
+      return;
+    }
+
+    const headers = {
+      'Content-Type': 'application/json',
+      'X-Tribute-Token': token,
+    };
+    try {
+      const ownerKey = localStorage.getItem(OWNER_KEY_STORAGE);
+      if (ownerKey) headers['X-Vault-Key'] = ownerKey;
+    } catch {
+      // The response can still be saved using the tribute token.
+    }
 
     fetch(`${API_URL}/api/tribute/${encodeURIComponent(serial)}/responses`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Tribute-Token': token,
-      },
-      body: JSON.stringify({ answers, mood }),
+      headers,
+      body: JSON.stringify({ answers, mood, status }),
     })
-      .then((response) => {
+      .then(async (response) => {
+        const data = await response.json().catch(() => ({}));
         if (!response.ok) {
-          throw new Error(`Could not save pre-reveal responses (${response.status}).`);
+          throw new Error(data.detail || `Could not save pre-reveal responses (${response.status}).`);
         }
+        if (data.reason === 'sender_preview') setRecipientViewMode('sender');
       })
       .catch((error) => {
         console.warn('Pre-reveal response submission failed; continuing to the monument.', error);
       });
-  };
+  }, [recipientPreRevealMode, recipientViewMode, tributeToken, verifiedTribute]);
+
+  useEffect(() => {
+    const serial = verifiedTribute?.serial_id;
+    if (
+      !tributeToken ||
+      recipientViewMode !== 'recipient' ||
+      !serial ||
+      verifiedTribute?.locked ||
+      recipientPreRevealMode === 'none' ||
+      isApologyCard(verifiedTribute.occasion, verifiedTribute.secondary_occasion) ||
+      preRevealOpenedForTokenRef.current === serial
+    ) {
+      return;
+    }
+    preRevealOpenedForTokenRef.current = serial;
+    persistRecipientPreRevealResponses([], null, 'opened');
+  }, [
+    persistRecipientPreRevealResponses,
+    recipientPreRevealMode,
+    recipientViewMode,
+    tributeToken,
+    verifiedTribute,
+  ]);
 
   const skipAllRecipientPreReveal = () => {
-    persistRecipientPreRevealResponses(preRevealResponses, preRevealMood);
+    persistRecipientPreRevealResponses(preRevealResponses, preRevealMood, 'skipped_all');
     dismissPreRevealGame();
   };
 
@@ -1985,10 +2113,12 @@ export default function App() {
     ) {
       return;
     }
-    setPreRevealResponses((responses) => [
-      ...responses,
+    const nextResponses = [
+      ...preRevealResponses,
       createPreRevealResponse(activePreRevealQuestion.question, selectedOption),
-    ]);
+    ];
+    setPreRevealResponses(nextResponses);
+    persistRecipientPreRevealResponses(nextResponses, preRevealMood, 'in_progress');
     setPreRevealAnswerLocked(true);
     setPreRevealReaction(activePreRevealQuestion.reactionText);
     preRevealTimerRef.current = setTimeout(() => {
@@ -2016,10 +2146,12 @@ export default function App() {
       clearTimeout(preRevealTimerRef.current);
       preRevealTimerRef.current = null;
     }
-    setPreRevealResponses((responses) => [
-      ...responses,
+    const nextResponses = [
+      ...preRevealResponses,
       createPreRevealResponse(activePreRevealQuestion.question, null, true),
-    ]);
+    ];
+    setPreRevealResponses(nextResponses);
+    persistRecipientPreRevealResponses(nextResponses, preRevealMood, 'in_progress');
     setPreRevealReaction('');
     if (preRevealQuestionIndex + 1 >= activePreRevealQuestions.length) {
       setPreRevealMoodOpen(true);
@@ -2032,11 +2164,9 @@ export default function App() {
     if (!preRevealMoodOpen || preRevealAnswerLocked || (!selectedOption && !skipped)) return;
     setPreRevealMood(skipped ? null : selectedOption);
     setPreRevealAnswerLocked(true);
+    persistRecipientPreRevealResponses(preRevealResponses, skipped ? null : selectedOption, 'completed');
     preRevealTimerRef.current = setTimeout(() => {
       preRevealTimerRef.current = null;
-      if (tributeToken) {
-        persistRecipientPreRevealResponses(preRevealResponses, skipped ? null : selectedOption);
-      }
       dismissPreRevealGame();
     }, 550);
   };
@@ -2666,7 +2796,7 @@ const stripAndCompressImage = (file) =>
   // RECIPIENT VAULT & UNBOXING VIEW (?tribute=TOKEN)
   // =========================================================================
   if (tributeToken) {
-    if (verifying) {
+    if (verifying || recipientViewMode === 'checking') {
       return (
         <div className="min-h-[100dvh] bg-[#050507] text-[#FAF6EE] flex flex-col items-center justify-center p-6 text-center">
           <EtoileBrandLogo size={64} className="mb-5 animate-pulse" />
@@ -2736,6 +2866,11 @@ const stripAndCompressImage = (file) =>
     if (!vaultOpened && showRecipientPreReveal) {
       return (
         <div className="min-h-[100dvh] bg-[#050507] text-[#FAF6EE] relative overflow-hidden flex items-center justify-center p-4 sm:p-6">
+          {recipientViewMode === 'sender' && (
+            <div className="absolute top-4 right-4">
+              <SenderPreviewBadge label={recipientPreRevealT.sender_preview_badge} />
+            </div>
+          )}
           <CelestialStageCanvas
             tier={tierInfo.tier}
             relationship={verifiedTribute.relationship}
@@ -2774,6 +2909,11 @@ const stripAndCompressImage = (file) =>
             showMonogram={false}
           />
           <div className="relative z-10 max-w-lg w-full rounded-3xl border border-[#D4AF37]/45 bg-[#0A0B0F]/36 backdrop-blur-[6px] p-6 sm:p-10 text-center shadow-[0_0_80px_rgba(212,175,55,0.2)]">
+            {recipientViewMode === 'sender' && (
+              <div className="mb-4 flex justify-center">
+                <SenderPreviewBadge label={recipientPreRevealT.sender_preview_badge} />
+              </div>
+            )}
             <EtoileBrandLogo size={54} className="mx-auto mb-3" />
 
             <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-[#D4AF37]/45 bg-[#050507]/55 text-[#FDE68A] text-[10px] sm:text-[11px] tracking-[0.18em] uppercase mb-4">
@@ -2889,6 +3029,11 @@ const stripAndCompressImage = (file) =>
         </div>
 
         <div className="relative z-10 max-w-2xl w-full mx-auto my-6 sm:my-8 rounded-3xl border border-[#D4AF37]/45 bg-[#07080C]/28 backdrop-blur-[5px] p-6 sm:p-10 text-center shadow-[0_0_80px_rgba(0,0,0,0.6)]">
+          {recipientViewMode === 'sender' && (
+            <div className="mb-4 flex justify-center">
+              <SenderPreviewBadge label={recipientPreRevealT.sender_preview_badge} />
+            </div>
+          )}
           <EtoileBrandLogo size={44} className="mx-auto mb-3" />
 
           <p className="text-[10px] tracking-[0.24em] text-[#FDE68A] uppercase mb-1.5 [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]">
@@ -3920,6 +4065,17 @@ const stripAndCompressImage = (file) =>
             >
               {copiedVault ? T.recovery_copied : T.copy_recovery}
             </button>
+            <div className="flex justify-end mb-3">
+              <button
+                type="button"
+                onClick={refreshVaultWithFeedback}
+                disabled={vaultRefreshing}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4AF37]/25 bg-[#07080B] px-2.5 py-1.5 text-[11px] text-[#FAF6EE]/70 transition hover:border-[#D4AF37]/50 hover:text-[#FDE68A] disabled:cursor-wait disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3 w-3 ${vaultRefreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
+                {vaultRefreshing ? T.refreshing : T.refresh}
+              </button>
+            </div>
 
             {mintedVault.length === 0 ? (
               <div className="py-10 text-center rounded-2xl border border-[#D4AF37]/20 bg-[#07080B]">
@@ -3939,6 +4095,28 @@ const stripAndCompressImage = (file) =>
                   const hasPreRevealReplies =
                     preRevealAnswers.length > 0 ||
                     (typeof preRevealData?.mood === 'string' && preRevealData.mood.length > 0);
+                  let preRevealStatus = item.pre_reveal_status || 'not_opened';
+                  if (preRevealStatus === 'not_opened' && hasPreRevealReplies) {
+                    preRevealStatus = preRevealData?.mood ? 'completed' : 'in_progress';
+                  }
+                  const questionTotal =
+                    getPreRevealQuestions(item.relationship, item.locale || 'en', item.pre_reveal_mode).length ||
+                    Math.max(preRevealAnswers.length, 4);
+                  const preRevealStatusLabel =
+                    preRevealStatus === 'opened'
+                      ? T.pre_reveal_status_opened
+                      : preRevealStatus === 'in_progress'
+                        ? T.pre_reveal_status_answering
+                            .replace('{current}', String(preRevealAnswers.length))
+                            .replace('{total}', String(questionTotal))
+                        : preRevealStatus === 'skipped_all'
+                          ? T.pre_reveal_status_skipped_all
+                          : preRevealStatus === 'completed'
+                            ? T.pre_reveal_status_completed.replace(
+                                '{mood}',
+                                preRevealData?.mood || T.skipped,
+                              )
+                            : T.pre_reveal_status_not_opened;
 
                   return (
                     <div
@@ -3956,7 +4134,7 @@ const stripAndCompressImage = (file) =>
                           </h4>
                         </div>
                         <a
-                          href={item.share_url}
+                          href={`${item.share_url}${item.share_url.includes('?') ? '&' : '?'}sender_preview=1`}
                           target="_blank"
                           rel="noreferrer"
                           className="px-3 py-1.5 rounded-lg bg-[#D4AF37] text-[#050507] text-xs font-bold hover:bg-[#E5C158] transition shrink-0"
@@ -3967,33 +4145,50 @@ const stripAndCompressImage = (file) =>
 
                       {item.reply && <p className="text-xs text-emerald-300">Recipient replied: {item.reply}</p>}
                       {(item.pre_reveal_mode || 'none') !== 'none' && (
-                        <details className="rounded-xl border border-[#D4AF37]/20 bg-[#050507]/55 px-3 py-2">
-                          <summary className="cursor-pointer text-xs font-medium text-[#FDE68A] marker:text-[#D4AF37]">
-                            {T.their_replies}
-                          </summary>
-                          <div className="mt-3 space-y-2 border-t border-[#D4AF37]/15 pt-2.5">
-                            {hasPreRevealReplies ? (
-                              <>
-                                {preRevealAnswers.map((answer, index) => (
-                                  <div key={`${index}-${answer.question}`} className="text-xs">
-                                    <p className="text-[#FAF6EE]/75">{answer.question}</p>
-                                    <p className="mt-0.5 text-[#FDE68A]">
-                                      {answer.skipped ? T.skipped : answer.selectedOption || T.skipped}
+                        <>
+                          <span
+                            className={`inline-flex w-fit rounded-full border px-2.5 py-1 text-[10px] ${
+                              preRevealStatus === 'completed'
+                                ? 'border-emerald-400/25 bg-emerald-500/10 text-emerald-200'
+                                : preRevealStatus === 'skipped_all'
+                                  ? 'border-[#D4AF37]/20 bg-[#D4AF37]/5 text-[#FAF6EE]/65'
+                                  : 'border-[#D4AF37]/25 bg-[#D4AF37]/5 text-[#FDE68A]/85'
+                            }`}
+                          >
+                            {preRevealStatusLabel}
+                          </span>
+                          <details className="rounded-xl border border-[#D4AF37]/20 bg-[#050507]/55 px-3 py-2">
+                            <summary className="cursor-pointer text-xs font-medium text-[#FDE68A] marker:text-[#D4AF37]">
+                              {T.their_replies}
+                            </summary>
+                            <div className="mt-3 space-y-2 border-t border-[#D4AF37]/15 pt-2.5">
+                              {hasPreRevealReplies ? (
+                                <>
+                                  {preRevealAnswers.map((answer, index) => (
+                                    <div key={`${index}-${answer.question}`} className="text-xs">
+                                      <p className="text-[#FAF6EE]/75">{answer.question}</p>
+                                      <p className="mt-0.5 text-[#FDE68A]">
+                                        {answer.skipped ? T.skipped : answer.selectedOption || T.skipped}
+                                      </p>
+                                    </div>
+                                  ))}
+                                  {preRevealData?.mood && (
+                                    <p className="text-xs text-[#FAF6EE]/80">
+                                      <span className="text-[#D4AF37]">{T.final_mood}: </span>
+                                      {preRevealData.mood}
                                     </p>
-                                  </div>
-                                ))}
-                                {preRevealData?.mood && (
-                                  <p className="text-xs text-[#FAF6EE]/80">
-                                    <span className="text-[#D4AF37]">{T.final_mood}: </span>
-                                    {preRevealData.mood}
-                                  </p>
-                                )}
-                              </>
-                            ) : (
-                              <p className="text-xs text-[#FAF6EE]/50">{T.waiting_for_replies}</p>
-                            )}
-                          </div>
-                        </details>
+                                  )}
+                                </>
+                              ) : preRevealStatus === 'skipped_all' ? (
+                                <p className="text-xs text-[#FAF6EE]/50">
+                                  {T.pre_reveal_status_skipped_all}
+                                </p>
+                              ) : (
+                                <p className="text-xs text-[#FAF6EE]/50">{T.waiting_for_replies}</p>
+                              )}
+                            </div>
+                          </details>
+                        </>
                       )}
                       <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#D4AF37]/15">
                         <button
