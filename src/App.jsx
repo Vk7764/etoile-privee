@@ -3510,7 +3510,7 @@ export default function App() {
 
     ctx.fillStyle = '#FAF6EE';
     ctx.font = 'italic 32px Georgia, serif';
-    ctx.fillText(`Devotedly yours, ${dataObj.sender_name}`, W / 2, footerBaseY + 105);
+    ctx.fillText(`${makeT(lang).devotion_signoff} ${dataObj.sender_name}`, W / 2, footerBaseY + 105);
 
     const liveVaultUrl =
       dataObj.share_url ||
@@ -4784,7 +4784,7 @@ const stripAndCompressImage = (file) =>
 
     if (!vaultOpened && showRecipientPreReveal) {
       return (
-        <div className="min-h-[100dvh] bg-[#050507] text-[#FAF6EE] relative overflow-hidden flex items-center justify-center p-4 sm:p-6">
+        <div className="min-h-[100dvh] bg-[#050507] text-[#FAF6EE] relative overflow-x-hidden overflow-y-auto flex items-start justify-center p-4 sm:p-6">
           {recipientViewMode === 'sender' && (
             <div className="absolute top-4 right-4">
               <SenderPreviewBadge label={recipientPreRevealT.sender_preview_badge} />
@@ -4818,7 +4818,7 @@ const stripAndCompressImage = (file) =>
 
     if (!vaultOpened) {
       return (
-        <div className="min-h-[100dvh] bg-[#050507] text-[#FAF6EE] relative overflow-hidden flex items-center justify-center p-4 sm:p-6">
+        <div className="min-h-[100dvh] bg-[#050507] text-[#FAF6EE] relative overflow-x-hidden overflow-y-auto flex items-start justify-center p-4 sm:p-6">
           <CelestialStageCanvas
             tier={tierInfo.tier}
             relationship={verifiedTribute.relationship}
@@ -4903,7 +4903,7 @@ const stripAndCompressImage = (file) =>
     }
 
     return (
-      <div className="min-h-[100dvh] bg-[#050507] text-[#FAF6EE] relative overflow-hidden flex flex-col justify-between p-4 sm:p-8 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+      <div className="min-h-[100dvh] bg-[#050507] text-[#FAF6EE] relative overflow-x-hidden flex flex-col justify-between p-4 sm:p-8 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
         <CelestialStageCanvas
           tier={tierInfo.tier}
           relationship={verifiedTribute.relationship}
@@ -5018,7 +5018,7 @@ const stripAndCompressImage = (file) =>
           )}
 
           <p className="text-base sm:text-lg font-serif text-[#FAF6EE] [text-shadow:0_2px_12px_rgba(0,0,0,0.98)]">
-            Devotedly yours, <span className="text-[#FDE68A] font-semibold">{verifiedTribute.sender_name}</span>
+            {T.devotion_signoff} <span className="text-[#FDE68A] font-semibold">{verifiedTribute.sender_name}</span>
           </p>
 
           {(verifiedTribute.photos?.length || verifiedTribute.photo_url || verifiedTribute.video_url) && (
@@ -6178,12 +6178,12 @@ const stripAndCompressImage = (file) =>
       {/* Interactive Unpaid Unboxing Preview Modal */}
       {previewUnboxingOpen && (
         <div
-          className="fixed inset-0 z-50 backdrop-blur-md flex items-center justify-center p-3 sm:p-4"
+          className="fixed inset-0 z-50 overflow-y-auto backdrop-blur-md flex items-start justify-center p-3 sm:p-4"
           style={{
             background: `radial-gradient(circle at center, ${activeRelTheme.skyCenter}CC 0%, rgba(2,2,4,0.92) 100%)`,
           }}
         >
-          <div className="max-w-xl w-full max-h-[92dvh] flex flex-col rounded-3xl border border-[#D4AF37]/50 bg-[#08090D] overflow-hidden relative shadow-[0_0_100px_rgba(212,175,55,0.25)]">
+          <div className="my-auto max-w-xl w-full max-h-[92dvh] flex flex-col rounded-3xl border border-[#D4AF37]/50 bg-[#08090D] overflow-hidden relative shadow-[0_0_100px_rgba(212,175,55,0.25)]">
             <div className="px-4 sm:px-5 py-3 border-b border-[#D4AF37]/25 bg-[#0D0E14] flex items-center justify-between shrink-0">
               <span className="inline-flex items-center gap-1.5 text-[10px] sm:text-[11px] font-semibold tracking-wider text-amber-300 uppercase">
                 <Lock className="w-3.5 h-3.5 text-[#D4AF37]" />
@@ -6212,7 +6212,7 @@ const stripAndCompressImage = (file) =>
               </div>
             </div>
 
-            <div className="relative flex-1 min-h-[480px] sm:min-h-[540px] overflow-y-auto flex items-center justify-center p-4 sm:p-6 text-center">
+            <div className="relative flex-1 min-h-0 overflow-y-auto flex items-start justify-center p-4 sm:p-6 text-center">
               <CelestialStageCanvas
                 tier={tierInfo.tier}
                 relationship={relationship}
@@ -6297,14 +6297,36 @@ const stripAndCompressImage = (file) =>
                       Wish Star
                     </button>
                   </div>
+                  <EtoileBrandLogo size={36} className="mx-auto mb-2.5" />
+                  <p className="text-[10px] tracking-[0.24em] text-[#FDE68A] uppercase mb-1 [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]">
+                    {dedicationDate || 'December 25, 2026'} • {starAlignment || 'Lyra • Vega Zenith'}
+                  </p>
                   <h3 className="text-2xl sm:text-3xl font-serif text-[#FAF6EE] mb-3 [text-shadow:0_2px_12px_rgba(0,0,0,0.98)]">
-                    {greetingFor(occasion, lang)}, {recipientName || 'Recipient'}
+                    {(secondaryOccasion
+                      ? [occasion, secondaryOccasion]
+                          .map((id) => (id === 'sorry' ? secUi(lang).sorryGreeting : greetingFor(id, lang)))
+                          .join(' • ')
+                      : softGreeting(lang, occasion, secondaryOccasion) || greetingFor(occasion, lang))}, {recipientName || 'Recipient'}
                   </h3>
+                  {nickname && (
+                    <p className="text-sm italic font-serif text-[#FDE68A] mb-3 [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]">
+                      “{nickname}”
+                    </p>
+                  )}
+                  {xmasClock.isBefore && (
+                    <p className="text-xs italic font-serif text-[#FDE68A] bg-[#050507]/45 border border-[#D4AF37]/30 rounded-xl px-3 py-2 mb-3">
+                      “{isApologyCard(occasion, secondaryOccasion)
+                        ? T.sorry_early_note
+                        : secondaryOccasion
+                          ? dualOccasionCopy(lang, occasion, secondaryOccasion).early
+                          : activeRelTheme.earlyExcitement}”
+                    </p>
+                  )}
                   <p className="text-sm sm:text-base font-serif italic text-[#FAF6EE] leading-relaxed mb-4 [text-shadow:0_2px_12px_rgba(0,0,0,0.98)]">
-                    {normalizeMessageQuotes(message)}
+                    “{normalizeMessageQuotes(message)}”
                   </p>
                   <p className="text-sm font-serif text-[#FDE68A] mb-5 [text-shadow:0_2px_10px_rgba(0,0,0,0.98)]">
-                    Devotedly yours, {senderName || 'Sender'}
+                    {T.devotion_signoff} {senderName || 'Sender'}
                   </p>
                   <CreatorMediaPreview
                     photos={displayedMediaPhotos}
