@@ -5,7 +5,11 @@ import {
   createPreRevealReplayState,
   getPreRevealResumeState,
 } from './preRevealProgress.js';
-import { appendCloudinarySignedParams, uploadCloudinaryFile } from './cloudinaryUpload.js';
+import {
+  appendCloudinarySignedParams,
+  normalizeCloudinaryPublicId,
+  uploadCloudinaryFile,
+} from './cloudinaryUpload.js';
 import { normalizeMessageQuotes } from './displayText.js';
 import {
   createEmptyMediaDraft,
@@ -4092,7 +4096,7 @@ const stripAndCompressImage = (file) =>
           );
           uploadedAsset = {
             url: uploaded.secure_url,
-            public_id: uploaded.public_id || sign.public_id,
+            public_id: sign.signed_params.public_id,
             resource_type: uploaded.resource_type || 'image',
           };
           await updateMediaDraft((current) => ({
@@ -4112,7 +4116,11 @@ const stripAndCompressImage = (file) =>
         const saveResponse = await fetch(`${API_URL}/api/tributes/${encToken}/photos`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ key, public_id: uploadedAsset.public_id, caption: photo.caption || '' }),
+          body: JSON.stringify({
+            key,
+            public_id: normalizeCloudinaryPublicId(uploadedAsset.public_id),
+            caption: photo.caption || '',
+          }),
         });
         const saved = await saveResponse.json().catch(() => ({}));
         if (!saveResponse.ok) throw new Error(saved.detail || 'Photo uploaded but could not be attached.');
@@ -4170,7 +4178,7 @@ const stripAndCompressImage = (file) =>
           );
           uploadedAsset = {
             url: uploaded.secure_url,
-            public_id: uploaded.public_id || sign.public_id,
+            public_id: sign.signed_params.public_id,
             resource_type: uploaded.resource_type || 'video',
           };
           await updateMediaDraft((current) => ({
@@ -4188,7 +4196,7 @@ const stripAndCompressImage = (file) =>
         const saveResponse = await fetch(`${API_URL}/api/tributes/${encToken}/video`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ key, public_id: uploadedAsset.public_id }),
+          body: JSON.stringify({ key, public_id: normalizeCloudinaryPublicId(uploadedAsset.public_id) }),
         });
         const saved = await saveResponse.json().catch(() => ({}));
         if (!saveResponse.ok) throw new Error(saved.detail || 'Video could not be attached.');

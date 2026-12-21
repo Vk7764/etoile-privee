@@ -14,6 +14,13 @@ export function getCloudinaryUploadError(data) {
   return detail ? `Cloudinary upload failed: ${detail}` : 'Cloudinary rejected the media upload.';
 }
 
+export function normalizeCloudinaryPublicId(publicId) {
+  if (typeof publicId !== 'string' || !publicId) {
+    throw new Error('Cloudinary returned an invalid asset identifier.');
+  }
+  return publicId.startsWith('etoile/') ? publicId.slice('etoile/'.length) : publicId;
+}
+
 export function getCloudinaryUploadProgress(event) {
   if (!event?.lengthComputable || !Number.isFinite(event.total) || event.total <= 0) {
     return null;

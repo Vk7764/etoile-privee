@@ -4,6 +4,7 @@ import {
   appendCloudinarySignedParams,
   getCloudinaryUploadError,
   getCloudinaryUploadProgress,
+  normalizeCloudinaryPublicId,
   uploadCloudinaryFile,
 } from '../src/cloudinaryUpload.js';
 import {
@@ -44,6 +45,12 @@ test('uploads exactly the backend-signed Cloudinary parameters', () => {
 test('retains the complete Cloudinary error message', () => {
   const message = 'Invalid Signature abc. String to sign - allowed_formats=jpg,png,webp&folder=etoile';
   assert.equal(getCloudinaryUploadError({ error: { message } }), `Cloudinary upload failed: ${message}`);
+});
+
+test('normalizes folder-prefixed Cloudinary IDs before attaching uploaded media', () => {
+  assert.equal(normalizeCloudinaryPublicId('etoile/tribute_photo_abc'), 'tribute_photo_abc');
+  assert.equal(normalizeCloudinaryPublicId('tribute_photo_abc'), 'tribute_photo_abc');
+  assert.throws(() => normalizeCloudinaryPublicId(''), /invalid asset identifier/i);
 });
 
 test('reports uploaded and remaining percentages from XHR progress events', () => {
