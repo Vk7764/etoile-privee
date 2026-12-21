@@ -4096,7 +4096,7 @@ const stripAndCompressImage = (file) =>
           );
           uploadedAsset = {
             url: uploaded.secure_url,
-            public_id: sign.signed_params.public_id,
+            public_id: uploaded.public_id || sign.signed_params.public_id,
             resource_type: uploaded.resource_type || 'image',
           };
           await updateMediaDraft((current) => ({

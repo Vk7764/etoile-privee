@@ -30,6 +30,7 @@ import random
 import re
 from compose_pool import POOL as COMPOSE_POOL, COMBO_POOL
 from cloudinary_signing import cloudinary_signature
+from cloudinary_public_ids import normalize_cloudinary_public_id
 
 load_dotenv()
 
@@ -2596,14 +2597,16 @@ def update_tribute_photos(token: str, payload: PhotoListUpdate):
         row = _locked_owned_media_row(conn, token, payload.key)
         current = _parse_photos_json(row["photos_json"], row["photo_url"])
         current_by_key = {
-            f"id:{item['public_id']}" if item.get("public_id") else f"legacy:{item['url']}": item
+            f"id:{normalize_cloudinary_public_id(item['public_id'])}"
+            if item.get("public_id")
+            else f"legacy:{item['url']}": item
             for item in current
         }
         updated = []
         seen = set()
         for item in payload.photos:
             item_key = (
-                f"id:{item.public_id}"
+                f"id:{normalize_cloudinary_public_id(item.public_id)}"
                 if item.public_id
                 else f"legacy:{item.url}" if item.url else ""
             )
@@ -2639,7 +2642,12 @@ def delete_tribute_photo(token: str, payload: PhotoDeleteRequest):
         photo = next(
             (
                 item for item in photos
-                if (not item.get("public_id") if payload.legacy else item.get("public_id") == payload.public_id)
+                if (
+                    not item.get("public_id")
+                    if payload.legacy
+                    else normalize_cloudinary_public_id(item.get("public_id"))
+                    == normalize_cloudinary_public_id(payload.public_id)
+                )
             ),
             None,
         )
