@@ -44,6 +44,11 @@ export function getMediaUploadStatus(item) {
   return item?.uploaded?.url ? 'uploaded' : 'queued';
 }
 
+export function normalizeInterruptedMediaUpload(item) {
+  if (item?.status !== 'uploading') return item;
+  return { ...item, status: item.uploaded?.url ? 'uploaded' : 'queued' };
+}
+
 export function isMediaDraftForDifferentTribute(draft, currentToken = '', pendingToken = '') {
   return Boolean(
     draft?.targetToken &&

@@ -5,7 +5,7 @@ import {
   createPreRevealReplayState,
   getPreRevealResumeState,
 } from './preRevealProgress.js';
-import { appendCloudinarySignedParams, getCloudinaryUploadError } from './cloudinaryUpload.js';
+import { appendCloudinarySignedParams, uploadCloudinaryFile } from './cloudinaryUpload.js';
 import { normalizeMessageQuotes } from './displayText.js';
 import {
   createEmptyMediaDraft,
@@ -13,6 +13,7 @@ import {
   getMediaUploadStatus,
   getStagedMediaCounts,
   isMediaDraftForDifferentTribute,
+  normalizeInterruptedMediaUpload,
 } from './mediaReadiness.js';
 import {
   Crown,
@@ -184,37 +185,6 @@ function readVideoMetadata(file) {
       reject(new Error('Could not read video metadata.'));
     };
     video.src = objectUrl;
-  });
-}
-
-function uploadCloudinaryFile(url, form, onProgress, timeoutMs = 45000) {
-  return new Promise((resolve, reject) => {
-    const request = new XMLHttpRequest();
-    request.open('POST', url);
-    request.timeout = timeoutMs;
-    request.upload.onprogress = (event) => {
-      if (event.lengthComputable && onProgress) {
-        onProgress(Math.min(100, Math.round((event.loaded / event.total) * 100)));
-      }
-    };
-    request.onload = () => {
-      let data = {};
-      try {
-        data = JSON.parse(request.responseText);
-      } catch {
-        reject(new Error('Cloudinary returned an unreadable upload response.'));
-        return;
-      }
-      if (request.status < 200 || request.status >= 300 || !data.secure_url) {
-        reject(new Error(getCloudinaryUploadError(data)));
-        return;
-      }
-      resolve(data);
-    };
-    request.onerror = () => reject(new Error('Media upload failed. Check your connection and retry.'));
-    request.onabort = () => reject(new Error('Media upload was interrupted.'));
-    request.ontimeout = () => reject(new Error('Media upload timed out. Please retry.'));
-    request.send(form);
   });
 }
 
@@ -1622,6 +1592,55 @@ function MediaVideoPreview({ file, url }) {
   return src ? <video src={src} muted playsInline preload="metadata" className="h-full w-full object-cover" /> : null;
 }
 
+function MediaUploadIndicator({ item, progress, translations }) {
+  const rawStatus = getMediaUploadStatus(item);
+  const status = rawStatus === 'attached' ? 'uploaded' : rawStatus;
+  const labels = {
+    queued: translations.media_status_queued,
+    uploading: translations.media_status_uploading,
+    uploaded: translations.media_status_uploaded,
+    failed: translations.media_status_failed,
+  };
+  const percent = status === 'uploaded' ? 100 : Math.max(0, Math.min(100, progress || 0));
+  const showProgress = ['uploading', 'uploaded', 'failed'].includes(status);
+
+  return (
+    <div className="space-y-1.5" role="status" aria-live="polite">
+      <span
+        className={`inline-flex rounded-full border px-2 py-0.5 text-[9px] ${
+          status === 'failed'
+            ? 'border-rose-300/30 text-rose-200'
+            : 'border-[#D4AF37]/25 text-[#FDE68A]'
+        }`}
+      >
+        {labels[status] || labels.queued}
+      </span>
+      {status === 'queued' && (
+        <p className="text-[9px] leading-relaxed text-[#FAF6EE]/50">
+          {translations.media_queued_checkout}
+        </p>
+      )}
+      {showProgress && (
+        <>
+          <progress
+            value={percent}
+            max="100"
+            aria-label={translations.media_upload_progress_percent
+              .replace('{uploaded}', String(percent))
+              .replace('{remaining}', String(100 - percent))}
+            className="block h-1.5 w-full accent-[#D4AF37]"
+          />
+          <p className="text-[9px] leading-relaxed text-[#FAF6EE]/65">
+            {translations.media_upload_progress_percent
+              .replace('{uploaded}', String(percent))
+              .replace('{remaining}', String(100 - percent))}
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
+
 function CreatorMediaPreview({ photos, video, voice, audioUrl, translations, onPlay, onPause, onEnded }) {
   const [objectUrls, setObjectUrls] = useState({});
   const pendingItems = getMediaReadinessIssues({
@@ -2094,6 +2113,7 @@ export default function App() {
   const [mediaUploadError, setMediaUploadError] = useState('');
   const [mediaUploadPercent, setMediaUploadPercent] = useState(0);
   const [mediaUploadIsVideo, setMediaUploadIsVideo] = useState(false);
+  const [mediaUploadProgressById, setMediaUploadProgressById] = useState({});
   const [mediaUploadTargetToken, setMediaUploadTargetToken] = useState('');
   const [pendingCheckoutToken, setPendingCheckoutToken] = useState('');
   const mediaUploadLockRef = useRef(false);
@@ -2334,9 +2354,11 @@ export default function App() {
       .then((draft) => {
         if (cancelled) return;
         const restored = {
-          photos: Array.isArray(draft?.photos) ? draft.photos.filter((item) => item?.file) : [],
-          video: draft?.video?.file ? draft.video : null,
-          voice: draft?.voice?.file ? draft.voice : null,
+          photos: Array.isArray(draft?.photos)
+            ? draft.photos.filter((item) => item?.file).map(normalizeInterruptedMediaUpload)
+            : [],
+          video: draft?.video?.file ? normalizeInterruptedMediaUpload(draft.video) : null,
+          voice: draft?.voice?.file ? normalizeInterruptedMediaUpload(draft.voice) : null,
           targetToken: typeof draft?.targetToken === 'string' ? draft.targetToken : '',
           pendingOrder: draft?.pendingOrder?.order?.token ? draft.pendingOrder : null,
         };
@@ -3657,6 +3679,7 @@ const stripAndCompressImage = (file) =>
       setMediaUploadTargetToken('');
       setMediaUploadStatus('');
       setMediaUploadPercent(0);
+      setMediaUploadProgressById({});
       setPaymentError('');
     } catch (error) {
       setMediaUploadError(error.message || makeT(lang).media_discard_error);
@@ -3938,6 +3961,11 @@ const stripAndCompressImage = (file) =>
           ...draft,
           photos: draft.photos.filter((item) => item.id !== photo.id),
         }));
+        setMediaUploadProgressById((current) => {
+          const next = { ...current };
+          delete next[photo.id];
+          return next;
+        });
         return;
       }
       const response = await fetch(`${API_URL}/api/tributes/${encodeURIComponent(settledData.token)}/photos/delete`, {
@@ -4014,6 +4042,9 @@ const stripAndCompressImage = (file) =>
       while (mediaDraftRef.current.photos.some((photo) => photo.status !== 'attached')) {
         const photo = mediaDraftRef.current.photos.find((item) => item.status !== 'attached');
         photoNumber = mediaDraftRef.current.photos.indexOf(photo) + 1;
+        const initialProgress = photo.uploaded?.public_id ? 100 : 0;
+        setMediaUploadProgressById((current) => ({ ...current, [photo.id]: initialProgress }));
+        setMediaUploadPercent(initialProgress);
         mediaUploadItemRef.current = { kind: 'photo', id: photo.id };
         await updateMediaDraft((current) => ({
           ...current,
@@ -4021,10 +4052,13 @@ const stripAndCompressImage = (file) =>
             item.id === photo.id ? { ...item, status: 'uploading' } : item
           ),
         }));
+        const photoUploadLabel = strings.media_uploading_photo
+          .replace('{current}', String(photoNumber))
+          .replace('{total}', String(photoTotal));
         setMediaUploadStatus(
-          strings.media_uploading_photo
-            .replace('{current}', String(photoNumber))
-            .replace('{total}', String(photoTotal))
+          `${photoUploadLabel} · ${strings.media_upload_progress_percent
+            .replace('{uploaded}', String(initialProgress))
+            .replace('{remaining}', String(100 - initialProgress))}`
         );
         let uploadedAsset = photo.uploaded || null;
         if (!uploadedAsset?.public_id) {
@@ -4042,7 +4076,18 @@ const stripAndCompressImage = (file) =>
           const uploaded = await uploadCloudinaryFile(
             `https://api.cloudinary.com/v1_1/${sign.cloud_name}/image/upload`,
             form,
-            undefined,
+            (progress) => {
+              setMediaUploadProgressById((current) => ({
+                ...current,
+                [photo.id]: progress.uploaded,
+              }));
+              setMediaUploadPercent(progress.uploaded);
+              setMediaUploadStatus(
+                `${photoUploadLabel} · ${strings.media_upload_progress_percent
+                  .replace('{uploaded}', String(progress.uploaded))
+                  .replace('{remaining}', String(progress.remaining))}`
+              );
+            },
             45000
           );
           uploadedAsset = {
@@ -4086,14 +4131,16 @@ const stripAndCompressImage = (file) =>
 
       const videoDraft = mediaDraftRef.current.video;
       if (videoDraft && videoDraft.status !== 'attached') {
+        const initialProgress = videoDraft.uploaded?.public_id ? 100 : 0;
+        setMediaUploadProgressById((current) => ({ ...current, [videoDraft.id]: initialProgress }));
         mediaUploadItemRef.current = { kind: 'video', id: videoDraft.id };
         await updateMediaDraft((current) => ({
           ...current,
           video: current.video ? { ...current.video, status: 'uploading' } : current.video,
         }));
         setMediaUploadIsVideo(true);
-        setMediaUploadPercent(0);
-        setMediaUploadStatus(strings.media_uploading_video.replace('{percent}', '0'));
+        setMediaUploadPercent(initialProgress);
+        setMediaUploadStatus(strings.media_uploading_video.replace('{percent}', String(initialProgress)));
         let uploadedAsset = videoDraft.uploaded || null;
         if (!uploadedAsset?.public_id) {
           const signResponse = await fetch(`${API_URL}/api/tributes/${encToken}/video/sign`, {
@@ -4109,9 +4156,15 @@ const stripAndCompressImage = (file) =>
           const uploaded = await uploadCloudinaryFile(
             `https://api.cloudinary.com/v1_1/${sign.cloud_name}/video/upload`,
             form,
-            (percent) => {
-              setMediaUploadPercent(percent);
-              setMediaUploadStatus(strings.media_uploading_video.replace('{percent}', String(percent)));
+            (progress) => {
+              setMediaUploadProgressById((current) => ({
+                ...current,
+                [videoDraft.id]: progress.uploaded,
+              }));
+              setMediaUploadPercent(progress.uploaded);
+              setMediaUploadStatus(
+                strings.media_uploading_video.replace('{percent}', String(progress.uploaded))
+              );
             },
             120000
           );
@@ -4181,9 +4234,11 @@ const stripAndCompressImage = (file) =>
           const uploaded = await uploadCloudinaryFile(
             `https://api.cloudinary.com/v1_1/${sign.cloud_name}/video/upload`,
             form,
-            (percent) => {
-              setMediaUploadPercent(percent);
-              setMediaUploadStatus(strings.media_uploading_voice.replace('{percent}', String(percent)));
+            (progress) => {
+              setMediaUploadPercent(progress.uploaded);
+              setMediaUploadStatus(
+                strings.media_uploading_voice.replace('{percent}', String(progress.uploaded))
+              );
             },
             45000
           );
@@ -4310,6 +4365,7 @@ const stripAndCompressImage = (file) =>
       : null;
     const stagedVideo = mediaDraft.video && mediaDraftBelongsToView
       ? {
+          id: mediaDraft.video.id,
           file: mediaDraft.video.file,
           duration: mediaDraft.video.duration,
           status: mediaDraft.video.status,
@@ -4425,20 +4481,11 @@ const stripAndCompressImage = (file) =>
                         </div>
                         <div className="space-y-2 p-2">
                           {photo.source === 'staged' && (
-                            <span
-                              className={`inline-flex rounded-full border px-2 py-0.5 text-[9px] ${
-                                getMediaUploadStatus(photo) === 'failed'
-                                  ? 'border-rose-300/30 text-rose-200'
-                                  : 'border-[#D4AF37]/25 text-[#FDE68A]'
-                              }`}
-                            >
-                              {({
-                                queued: T.media_status_queued,
-                                uploading: T.media_status_uploading,
-                                uploaded: T.media_status_uploaded,
-                                failed: T.media_status_failed,
-                              })[getMediaUploadStatus(photo)] || T.media_status_queued}
-                            </span>
+                            <MediaUploadIndicator
+                              item={photo}
+                              progress={mediaUploadProgressById[photo.id]}
+                              translations={T}
+                            />
                           )}
                           <input
                             type="text"
@@ -4527,14 +4574,11 @@ const stripAndCompressImage = (file) =>
                     <p className="truncate">{visibleVideo.file?.name || T.media_film_title}</p>
                     <p>{formatVideoDuration(visibleVideo.duration)} / 1:00</p>
                     {!visibleVideo.saved && (
-                      <p className={visibleVideo.status === 'failed' ? 'text-rose-200' : 'text-[#FDE68A]'}>
-                        {({
-                          queued: T.media_status_queued,
-                          uploading: T.media_status_uploading,
-                          uploaded: T.media_status_uploaded,
-                          failed: T.media_status_failed,
-                        })[getMediaUploadStatus(visibleVideo)] || T.media_status_queued}
-                      </p>
+                      <MediaUploadIndicator
+                        item={visibleVideo}
+                        progress={mediaUploadProgressById[visibleVideo.id]}
+                        translations={T}
+                      />
                     )}
                   </div>
                   <button
@@ -4557,6 +4601,11 @@ const stripAndCompressImage = (file) =>
                             if (!response.ok) throw new Error(data.detail || 'Could not remove the uploaded video.');
                           }
                           await updateMediaDraft((draft) => ({ ...draft, video: null }));
+                          setMediaUploadProgressById((current) => {
+                            const next = { ...current };
+                            delete next[visibleVideo.id];
+                            return next;
+                          });
                         } catch (error) {
                           setMediaUploadError(error.message || 'Could not remove the staged video.');
                         }
@@ -6252,7 +6301,7 @@ const stripAndCompressImage = (file) =>
                     {greetingFor(occasion, lang)}, {recipientName || 'Recipient'}
                   </h3>
                   <p className="text-sm sm:text-base font-serif italic text-[#FAF6EE] leading-relaxed mb-4 [text-shadow:0_2px_12px_rgba(0,0,0,0.98)]">
-                    “{normalizeMessageQuotes(message)}”
+                    {normalizeMessageQuotes(message)}
                   </p>
                   <p className="text-sm font-serif text-[#FDE68A] mb-5 [text-shadow:0_2px_10px_rgba(0,0,0,0.98)]">
                     Devotedly yours, {senderName || 'Sender'}

@@ -3,12 +3,15 @@ import test from 'node:test';
 import {
   appendCloudinarySignedParams,
   getCloudinaryUploadError,
+  getCloudinaryUploadProgress,
+  uploadCloudinaryFile,
 } from '../src/cloudinaryUpload.js';
 import {
   createEmptyMediaDraft,
   getMediaReadinessIssues,
   getStagedMediaCounts,
   isMediaDraftForDifferentTribute,
+  normalizeInterruptedMediaUpload,
 } from '../src/mediaReadiness.js';
 import { makeT } from '../src/i18n.js';
 import { normalizeMessageQuotes } from '../src/displayText.js';
@@ -43,6 +46,47 @@ test('retains the complete Cloudinary error message', () => {
   assert.equal(getCloudinaryUploadError({ error: { message } }), `Cloudinary upload failed: ${message}`);
 });
 
+test('reports uploaded and remaining percentages from XHR progress events', () => {
+  assert.deepEqual(
+    getCloudinaryUploadProgress({ lengthComputable: true, loaded: 42, total: 100 }),
+    { uploaded: 42, remaining: 58 },
+  );
+  assert.deepEqual(
+    getCloudinaryUploadProgress({ lengthComputable: true, loaded: 120, total: 100 }),
+    { uploaded: 100, remaining: 0 },
+  );
+  assert.equal(getCloudinaryUploadProgress({ lengthComputable: false, loaded: 42, total: 100 }), null);
+});
+
+test('streams XMLHttpRequest upload progress and finishes at 100 percent', async () => {
+  const originalXhr = globalThis.XMLHttpRequest;
+  const progressEvents = [];
+  globalThis.XMLHttpRequest = class {
+    upload = {};
+    status = 200;
+    responseText = JSON.stringify({ secure_url: 'https://cloud/photo.jpg' });
+    open() {}
+    send() {
+      this.upload.onprogress({ lengthComputable: true, loaded: 42, total: 100 });
+      this.onload();
+    }
+  };
+
+  try {
+    const result = await uploadCloudinaryFile('/upload', new FormData(), (progress) => {
+      progressEvents.push(progress);
+    });
+    assert.equal(result.secure_url, 'https://cloud/photo.jpg');
+    assert.deepEqual(progressEvents, [
+      { uploaded: 42, remaining: 58 },
+      { uploaded: 100, remaining: 0 },
+    ]);
+  } finally {
+    if (originalXhr === undefined) delete globalThis.XMLHttpRequest;
+    else globalThis.XMLHttpRequest = originalXhr;
+  }
+});
+
 test('blocks checkout for each staged media item until it is attached', () => {
   const issues = getMediaReadinessIssues({
     photos: [{ id: 'p1', status: 'failed' }, { id: 'p2', status: 'queued' }],
@@ -68,6 +112,17 @@ test('requires a public URL for every item marked attached', () => {
   assert.deepEqual(issues.map(({ label }) => label), ['Photo 1', 'Voice note']);
 });
 
+test('restores interrupted uploads as queued or already uploaded', () => {
+  assert.equal(normalizeInterruptedMediaUpload({ status: 'uploading' }).status, 'queued');
+  assert.deepEqual(
+    normalizeInterruptedMediaUpload({
+      status: 'uploading',
+      uploaded: { url: 'https://cloud/photo.jpg' },
+    }),
+    { status: 'uploaded', uploaded: { url: 'https://cloud/photo.jpg' } },
+  );
+});
+
 test('translates media upload and checkout labels in all supported locales', () => {
   const english = makeT('en');
   for (const locale of ['en', 'hi', 'hi-Latn', 'es', 'fr']) {
@@ -79,6 +134,8 @@ test('translates media upload and checkout labels in all supported locales', () 
       'media_status_uploading',
       'media_status_uploaded',
       'media_status_failed',
+      'media_upload_progress_percent',
+      'media_queued_checkout',
       'media_checkout_blocked',
       'media_preview_unuploaded',
       'media_voice_size_error',
