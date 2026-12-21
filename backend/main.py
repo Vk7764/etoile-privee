@@ -24,7 +24,7 @@ from typing import Literal, Optional
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, HTMLResponse
+from fastapi.responses import JSONResponse, HTMLResponse, Response
 from pydantic import BaseModel, Field
 import random
 import re
@@ -37,7 +37,30 @@ PAYMENT_GATEWAY = "cashfree"
 # Cashfree Config (PG v3)
 CASHFREE_APP_ID = os.getenv("CASHFREE_APP_ID", "").strip()
 CASHFREE_SECRET_KEY = os.getenv("CASHFREE_SECRET_KEY", "").strip()
+CASHFREE_WEBHOOK_SECRET = os.getenv("CASHFREE_WEBHOOK_SECRET", "").strip() or CASHFREE_SECRET_KEY
 CASHFREE_ENV = os.getenv("CASHFREE_ENV", "PROD").strip().upper()  # SANDBOX or PROD
+
+
+def _read_bool_env(name: str, default: bool) -> bool:
+    value = os.getenv(name)
+    if value is None:
+        return default
+    normalized = value.strip().lower()
+    if normalized in {"1", "true", "yes", "on"}:
+        return True
+    if normalized in {"0", "false", "no", "off"}:
+        return False
+    raise RuntimeError(f"{name} must be a boolean value.")
+
+
+ENABLE_DEV_SIMULATOR = _read_bool_env("ENABLE_DEV_SIMULATOR", False)
+HIGH_TIER_LOCKED = _read_bool_env("HIGH_TIER_LOCKED", True)
+try:
+    MAX_ACTIVE_TIER_USD = int(os.getenv("MAX_ACTIVE_TIER_USD", "4000"))
+except ValueError as exc:
+    raise RuntimeError("MAX_ACTIVE_TIER_USD must be an integer.") from exc
+if MAX_ACTIVE_TIER_USD < 1000:
+    raise RuntimeError("MAX_ACTIVE_TIER_USD must be at least 1000.")
 
 # Currency & Conversion Config
 PAYMENT_CURRENCY = os.getenv("CASHFREE_CURRENCY", os.getenv("RAZORPAY_CURRENCY", "INR")).strip().upper()
@@ -58,6 +81,64 @@ else:
 
 app = FastAPI(title="Étoile Privée Secure Vault")
 LOGGER = logging.getLogger(__name__)
+
+
+class PreRevealBodyLimitMiddleware:
+    def __init__(self, app, max_bytes=16 * 1024):
+        self.app = app
+        self.max_bytes = max_bytes
+
+    async def __call__(self, scope, receive, send):
+        if (
+            scope.get("type") != "http"
+            or scope.get("method") != "POST"
+            or not scope.get("path", "").startswith("/api/tribute/")
+            or not scope.get("path", "").endswith("/responses")
+        ):
+            await self.app(scope, receive, send)
+            return
+
+        content_length = next(
+            (value for name, value in scope.get("headers", []) if name.lower() == b"content-length"),
+            None,
+        )
+        if content_length:
+            try:
+                if int(content_length) > self.max_bytes:
+                    await JSONResponse(
+                        status_code=413,
+                        content={"detail": "Pre-reveal response body exceeds 16 KB."},
+                    )(scope, receive, send)
+                    return
+            except ValueError:
+                pass
+
+        received_bytes = 0
+        body_too_large = False
+
+        async def limited_receive():
+            nonlocal received_bytes, body_too_large
+            message = await receive()
+            if message.get("type") == "http.request":
+                received_bytes += len(message.get("body", b""))
+                if received_bytes > self.max_bytes:
+                    body_too_large = True
+                    return {"type": "http.request", "body": b"", "more_body": False}
+            return message
+
+        async def limited_send(message):
+            if not body_too_large:
+                await send(message)
+
+        await self.app(scope, limited_receive, limited_send)
+        if body_too_large:
+            await JSONResponse(
+                status_code=413,
+                content={"detail": "Pre-reveal response body exceeds 16 KB."},
+            )(scope, receive, send)
+
+
+app.add_middleware(PreRevealBodyLimitMiddleware)
 
 ALLOWED_ORIGINS = [
     "https://www.etoileprivee.in",
@@ -356,7 +437,7 @@ class CreateOrderRequest(BaseModel):
     amount_usd: int = Field(..., ge=1000, le=5500)
     show_amount: bool = True
     is_live_test: bool = False
-    owner_key: Optional[str] = Field(default="", max_length=120)
+    owner_key: str = Field(..., min_length=16, max_length=120)
     occasion: Optional[str] = Field(default="christmas", max_length=40)
     client_request_id: Optional[str] = Field(default="", max_length=64)
     secondary_occasion: Optional[str] = Field(default="", max_length=40)
@@ -529,14 +610,15 @@ def cashfree_api_request(method: str, path: str, payload: Optional[dict] = None)
 
 def is_local_request(request: Request) -> bool:
     client_host = request.client.host if request.client else ""
-    origin = request.headers.get("origin", "")
-    host_header = request.headers.get("host", "")
-    local_tokens = ("127.0.0.1", "localhost", "::1")
-    return (
-        client_host in local_tokens
-        or any(tok in origin for tok in local_tokens)
-        or any(tok in host_header for tok in local_tokens)
-    )
+    return client_host in {"127.0.0.1", "::1"}
+
+
+def _enforce_active_tier(amount_usd: int) -> None:
+    if HIGH_TIER_LOCKED and amount_usd > MAX_ACTIVE_TIER_USD:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Orders above ${MAX_ACTIVE_TIER_USD:,} USD are temporarily unavailable.",
+        )
 
 
 @app.get("/")
@@ -593,6 +675,7 @@ def get_gateway_config():
 @app.post("/api/tributes/create-order")
 def create_tribute_order(payload: CreateOrderRequest):
     _clean_unlock(payload.unlock_at)
+    _enforce_active_tier(payload.amount_usd)
 
     req_id = (payload.client_request_id or "").strip()
     if req_id:
@@ -688,11 +771,11 @@ def create_tribute_order(payload: CreateOrderRequest):
                 conn,
                 """
                 INSERT INTO tributes (
-                    token, serial_id, recipient_name, sender_name, relationship, pre_reveal_mode,
+                    token, serial_id, recipient_name, sender_name, relationship, pre_reveal_mode, owner_hash,
                     nickname, dedication_date, star_alignment, symphony_id,
                     memory_note, message, amount_usd, amount_subunits,
                     currency, show_amount, gateway, razorpay_order_id, status, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)
                 """,
                 (
                     token,
@@ -701,6 +784,7 @@ def create_tribute_order(payload: CreateOrderRequest):
                     payload.sender_name,
                     payload.relationship,
                     payload.pre_reveal_mode,
+                    _owner_hash(payload.owner_key),
                     payload.nickname or "",
                     payload.dedication_date or "December 25, 2026",
                     payload.star_alignment or "Lyra • Vega Zenith",
@@ -742,13 +826,6 @@ def create_tribute_order(payload: CreateOrderRequest):
                 "UPDATE tributes SET unlock_at = ? WHERE token = ?",
                 (_clean_unlock(payload.unlock_at), token),
             )
-        if payload.owner_key and len(payload.owner_key) >= 16:
-            with db_session() as conn:
-                db_execute(
-                    conn,
-                    "UPDATE tributes SET owner_hash = ? WHERE token = ?",
-                    (hashlib.sha256(payload.owner_key.encode()).hexdigest(), token),
-                )
     except Exception as db_exc:
         raise HTTPException(status_code=500, detail=f"Vault storage error: {str(db_exc)}")
 
@@ -773,13 +850,14 @@ def verify_tribute_payment(payload: VerifyPaymentRequest):
                 "serial_id": row["serial_id"],
                 "is_live_test": (row["amount_subunits"] == 100 and row["currency"] == "INR"),
             }
-        if row["status"] == "FAILED":
-            raise HTTPException(status_code=400, detail="This payment attempt failed. Please create a new order.")
-
         cf_order = cashfree_api_request("GET", f"/orders/{cf_order_id}")
         cf_status = cf_order.get("order_status")
         if cf_status in ("EXPIRED", "TERMINATED", "CANCELLED"):
-            db_execute(conn, "UPDATE tributes SET status = 'FAILED' WHERE token = ? AND status = 'PENDING'", (payload.token,))
+            db_execute(
+                conn,
+                "UPDATE tributes SET status = 'FAILED' WHERE token = ? AND status IN ('PENDING', 'FAILED')",
+                (payload.token,),
+            )
             raise HTTPException(status_code=400, detail=f"Payment was not completed ({cf_status}). Please try again.")
         if cf_status != "PAID":
             # Abhi pending hai: row PENDING hi rahegi, frontend retry karega
@@ -796,7 +874,7 @@ def verify_tribute_payment(payload: VerifyPaymentRequest):
             """
             UPDATE tributes
             SET status = 'VERIFIED', razorpay_payment_id = ?, verified_at = ?
-            WHERE token = ?
+            WHERE token = ? AND status IN ('PENDING', 'FAILED')
             """,
             (payment_ref, now_iso, payload.token),
         )
@@ -812,11 +890,14 @@ def verify_tribute_payment(payload: VerifyPaymentRequest):
 
 @app.post("/api/tributes/dev-simulate-order")
 def simulate_localhost_order(payload: CreateOrderRequest, request: Request):
+    if not ENABLE_DEV_SIMULATOR:
+        raise HTTPException(status_code=404, detail="Not found.")
     if not is_local_request(request):
         raise HTTPException(
             status_code=403,
             detail="Localhost test simulator is strictly disabled in production.",
         )
+    _enforce_active_tier(payload.amount_usd)
 
     currency = PAYMENT_CURRENCY
     amount_subunits = (
@@ -834,12 +915,12 @@ def simulate_localhost_order(payload: CreateOrderRequest, request: Request):
             conn,
             """
             INSERT INTO tributes (
-                token, serial_id, recipient_name, sender_name, relationship, pre_reveal_mode, locale,
+                token, serial_id, recipient_name, sender_name, relationship, pre_reveal_mode, locale, owner_hash,
                 nickname, dedication_date, star_alignment, symphony_id,
                 memory_note, message, amount_usd, amount_subunits,
                 currency, show_amount, gateway, razorpay_order_id, razorpay_payment_id,
                 status, created_at, verified_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'localhost_sim', ?, ?, 'VERIFIED', ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'localhost_sim', ?, ?, 'VERIFIED', ?, ?)
             """,
             (
                 token,
@@ -849,6 +930,7 @@ def simulate_localhost_order(payload: CreateOrderRequest, request: Request):
                 payload.relationship,
                 payload.pre_reveal_mode,
                 _clean_locale(payload.locale),
+                _owner_hash(payload.owner_key),
                 payload.nickname or "",
                 payload.dedication_date or "December 25, 2026",
                 payload.star_alignment or "Lyra • Vega Zenith",
@@ -1013,9 +1095,7 @@ def submit_pre_reveal_responses(serial: str, payload: PreRevealResponsesRequest,
                 else "opened"
             )
 
-        if current_status == "completed" or (
-            current_status == "skipped_all" and requested_status != "completed"
-        ):
+        if current_status in {"completed", "skipped_all"}:
             return {
                 "ok": True,
                 "recording": False,
@@ -1030,14 +1110,23 @@ def submit_pre_reveal_responses(serial: str, payload: PreRevealResponsesRequest,
             "skipped_all": 3,
             "completed": 4,
         }
+        if (
+            len(answers) < len(existing_answers)
+            or answers[:len(existing_answers)] != existing_answers
+        ):
+            return {
+                "ok": True,
+                "recording": False,
+                "reason": "stale_update",
+                "status": current_status,
+                "updated_at": row["pre_reveal_updated_at"],
+            }
         new_status = max(
             (current_status, requested_status),
             key=lambda status: status_order.get(status, 0),
         )
-        merged_answers = answers if len(answers) >= len(existing_answers) else existing_answers
-        mood = payload.mood
-        if mood is None and requested_status != "completed":
-            mood = existing_data.get("mood")
+        merged_answers = answers
+        mood = payload.mood if requested_status == "completed" else existing_data.get("mood")
 
         now = datetime.now(timezone.utc).isoformat()
         responses_json = json.dumps(
@@ -2041,20 +2130,13 @@ def _owner_hash(key: str) -> str:
 
 @app.post("/api/vault/claim")
 def claim_tributes(payload: ClaimRequest):
-    # Sirf wahi cards claim honge jinka owner abhi tak set nahi hai aur jo VERIFIED hain
-    owner = _owner_hash(payload.key)
-    with db_session() as conn:
-        for tok in payload.tokens:
-            db_execute(
-                conn,
-                "UPDATE tributes SET owner_hash = ? WHERE token = ? AND owner_hash IS NULL AND status = 'VERIFIED'",
-                (owner, tok),
-            )
-    return {"ok": True}
+    # Public tribute tokens cannot prove sender ownership for legacy ownerless rows.
+    return {"ok": True, "claimed": 0}
 
 
 @app.get("/api/vault")
-def list_owner_tributes(key: str):
+def list_owner_tributes(key: str, response: Response):
+    response.headers["Cache-Control"] = "private, no-store"
     if len(key) < 16 or len(key) > 120:
         raise HTTPException(status_code=400, detail="Invalid vault key.")
     owner = _owner_hash(key)
@@ -2708,16 +2790,79 @@ def admin_takedown(payload: TakedownRequest, request: Request):
     return {"ok": True, "note": "Also delete the asset in Cloudinary Media Library."}
 
 
+def _valid_cashfree_webhook_signature(timestamp: str, signature: str, body: bytes) -> bool:
+    if not CASHFREE_WEBHOOK_SECRET or not timestamp or not signature:
+        return False
+    timestamp = timestamp.strip()
+    if not timestamp.isdigit() or len(timestamp) not in (10, 13):
+        return False
+    timestamp_value = int(timestamp)
+    timestamp_seconds = timestamp_value / 1000 if len(timestamp) == 13 else timestamp_value
+    if abs(_time.time() - timestamp_seconds) > 300:
+        return False
+    signed_payload = timestamp.encode("ascii") + body
+    expected = base64.b64encode(
+        hmac.new(CASHFREE_WEBHOOK_SECRET.encode("utf-8"), signed_payload, hashlib.sha256).digest()
+    ).decode("ascii")
+    return hmac.compare_digest(expected, signature.strip())
+
+
 @app.post("/api/webhooks/cashfree")
 async def cashfree_webhook(request: Request):
-    data = await request.json()
-    order_data = data.get("data", {}).get("order", {})
-    payment_data = data.get("data", {}).get("payment", {})
+    if not CASHFREE_WEBHOOK_SECRET:
+        raise HTTPException(status_code=503, detail="Cashfree webhook verification is not configured.")
+    body = await request.body()
+    timestamp = request.headers.get("x-webhook-timestamp", "")
+    signature = request.headers.get("x-webhook-signature", "")
+    if not _valid_cashfree_webhook_signature(timestamp, signature, body):
+        raise HTTPException(status_code=401, detail="Invalid Cashfree webhook signature or timestamp.")
+    try:
+        data = json.loads(body)
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=400, detail="Invalid Cashfree webhook JSON.") from exc
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=400, detail="Invalid Cashfree webhook payload.")
+
+    event_data = data.get("data")
+    if not isinstance(event_data, dict):
+        raise HTTPException(status_code=400, detail="Invalid Cashfree webhook payload.")
+    order_data = event_data.get("order", {})
+    payment_data = event_data.get("payment", {})
+    if not isinstance(order_data, dict) or not isinstance(payment_data, dict):
+        raise HTTPException(status_code=400, detail="Invalid Cashfree webhook payload.")
     order_id = order_data.get("order_id")
     payment_status = payment_data.get("payment_status")
-    cf_payment_id = str(payment_data.get("cf_payment_id") or order_id or "")
+    if (
+        not isinstance(order_id, str)
+        or not order_id
+        or not isinstance(payment_status, str)
+        or payment_status not in {"FAILED", "USER_DROPPED", "SUCCESS"}
+    ):
+        return {"received": True}
 
-    if order_id and payment_status in ("FAILED", "USER_DROPPED"):
+    try:
+        live = cashfree_api_request("GET", f"/orders/{order_id}")
+    except HTTPException:
+        # Non-2xx makes Cashfree retry the webhook later.
+        return JSONResponse(status_code=503, content={"received": False})
+
+    live_status = live.get("order_status")
+    if live_status == "PAID":
+        payment_ref = str(live.get("cf_order_id") or order_id)
+        with db_session() as conn:
+            db_execute(
+                conn,
+                """
+                UPDATE tributes
+                SET status = 'VERIFIED', razorpay_payment_id = ?, verified_at = ?
+                WHERE razorpay_order_id = ? AND status IN ('PENDING', 'FAILED')
+                """,
+                (payment_ref, datetime.now(timezone.utc).isoformat(), order_id),
+            )
+        return {"received": True}
+
+    terminal_statuses = {"EXPIRED", "TERMINATED", "CANCELLED"}
+    if payment_status in {"FAILED", "USER_DROPPED"} and live_status in terminal_statuses:
         with db_session() as conn:
             db_execute(
                 conn,
@@ -2726,23 +2871,4 @@ async def cashfree_webhook(request: Request):
             )
         return {"received": True}
 
-    if order_id and payment_status == "SUCCESS":
-        try:
-            live = cashfree_api_request("GET", f"/orders/{order_id}")
-        except HTTPException:
-            # Non-2xx makes Cashfree retry the webhook later
-            return JSONResponse(status_code=503, content={"received": False})
-        if live.get("order_status") != "PAID":
-            return {"received": True, "ignored": "order not PAID on Cashfree"}
-        with db_session() as conn:
-            db_execute(
-                conn,
-                """
-                UPDATE tributes
-                SET status = 'VERIFIED', razorpay_payment_id = ?, verified_at = ?
-                WHERE razorpay_order_id = ?
-                """,
-                (cf_payment_id, datetime.now(timezone.utc).isoformat(), order_id),
-            )
-
-    return {"received": True}
+    return {"received": True, "ignored": "order is not terminal or PAID on Cashfree"}

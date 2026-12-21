@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import QRCode from 'qrcode';
+import { getPreRevealResumeState } from './preRevealProgress.js';
 import {
   Crown,
   Sparkles,
@@ -168,10 +169,11 @@ function readVideoMetadata(file) {
   });
 }
 
-function uploadCloudinaryFile(url, form, onProgress) {
+function uploadCloudinaryFile(url, form, onProgress, timeoutMs = 45000) {
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
     request.open('POST', url);
+    request.timeout = timeoutMs;
     request.upload.onprogress = (event) => {
       if (event.lengthComputable && onProgress) {
         onProgress(Math.min(100, Math.round((event.loaded / event.total) * 100)));
@@ -193,6 +195,7 @@ function uploadCloudinaryFile(url, form, onProgress) {
     };
     request.onerror = () => reject(new Error('Media upload failed. Check your connection and retry.'));
     request.onabort = () => reject(new Error('Media upload was interrupted.'));
+    request.ontimeout = () => reject(new Error('Media upload timed out. Please retry.'));
     request.send(form);
   });
 }
@@ -1906,6 +1909,7 @@ export default function App() {
   const [preRevealMoodOpen, setPreRevealMoodOpen] = useState(false);
   const [preRevealMood, setPreRevealMood] = useState(null);
   const [preRevealDismissed, setPreRevealDismissed] = useState(false);
+  const [preRevealHydratedToken, setPreRevealHydratedToken] = useState('');
   const preRevealTimerRef = useRef(null);
   const preRevealOpenedForTokenRef = useRef('');
 
@@ -1956,15 +1960,30 @@ export default function App() {
     recipientPreRevealLocale,
     recipientPreRevealMode,
   );
+  const recipientPreRevealProgress = useMemo(
+    () =>
+      getPreRevealResumeState(
+        verifiedTribute?.pre_reveal_status,
+        verifiedTribute?.pre_reveal_responses,
+        recipientPreRevealQuestions.length,
+      ),
+    [
+      recipientPreRevealQuestions.length,
+      verifiedTribute?.pre_reveal_responses,
+      verifiedTribute?.pre_reveal_status,
+    ],
+  );
   const recipientPreRevealT = makeT(recipientPreRevealLocale);
   const showRecipientPreReveal = Boolean(
     tributeToken &&
       verifiedTribute &&
+      preRevealHydratedToken === tributeToken &&
       !verifiedTribute.locked &&
       !vaultOpened &&
       recipientPreRevealMode !== 'none' &&
       !isApologyCard(verifiedTribute.occasion, verifiedTribute.secondary_occasion) &&
       recipientPreRevealQuestions.length > 0 &&
+      !recipientPreRevealProgress.dismissed &&
       !preRevealDismissed,
   );
   const preRevealQuestions = getPreRevealQuestions(relationship, lang, preRevealMode);
@@ -1978,6 +1997,25 @@ export default function App() {
     !preRevealDismissed;
   const activePreRevealQuestions = tributeToken ? recipientPreRevealQuestions : preRevealQuestions;
   const activePreRevealQuestion = activePreRevealQuestions[preRevealQuestionIndex];
+
+  useEffect(() => {
+    if (!tributeToken || !verifiedTribute) {
+      setPreRevealHydratedToken('');
+      return;
+    }
+    setPreRevealResponses(recipientPreRevealProgress.answers);
+    setPreRevealQuestionIndex(recipientPreRevealProgress.questionIndex);
+    setPreRevealMood(recipientPreRevealProgress.mood);
+    setPreRevealMoodOpen(recipientPreRevealProgress.moodOpen);
+    setPreRevealDismissed(recipientPreRevealProgress.dismissed);
+    preRevealOpenedForTokenRef.current =
+      recipientPreRevealProgress.status === 'not_opened' ? '' : verifiedTribute.serial_id;
+    setPreRevealHydratedToken(tributeToken);
+  }, [
+    recipientPreRevealProgress,
+    tributeToken,
+    verifiedTribute,
+  ]);
 
   useEffect(
     () => () => {
@@ -2561,6 +2599,11 @@ export default function App() {
 
   useEffect(() => {
     const serial = verifiedTribute?.serial_id;
+    const savedProgress = getPreRevealResumeState(
+      verifiedTribute?.pre_reveal_status,
+      verifiedTribute?.pre_reveal_responses,
+      recipientPreRevealQuestions.length,
+    );
     if (
       !tributeToken ||
       recipientViewMode !== 'recipient' ||
@@ -2568,14 +2611,16 @@ export default function App() {
       verifiedTribute?.locked ||
       recipientPreRevealMode === 'none' ||
       isApologyCard(verifiedTribute.occasion, verifiedTribute.secondary_occasion) ||
+      savedProgress.dismissed ||
       preRevealOpenedForTokenRef.current === serial
     ) {
       return;
     }
     preRevealOpenedForTokenRef.current = serial;
-    persistRecipientPreRevealResponses([], null, 'opened');
+    persistRecipientPreRevealResponses(savedProgress.answers, savedProgress.mood, 'opened');
   }, [
     persistRecipientPreRevealResponses,
+    recipientPreRevealQuestions.length,
     recipientPreRevealMode,
     recipientViewMode,
     tributeToken,
@@ -3516,32 +3561,46 @@ const stripAndCompressImage = (file) =>
             .replace('{current}', String(photoNumber))
             .replace('{total}', String(photoTotal))
         );
-        const signResponse = await fetch(`${API_URL}/api/tributes/${encToken}/photos/sign`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ key }),
-        });
-        const sign = await signResponse.json().catch(() => ({}));
-        if (!signResponse.ok) throw new Error(sign.detail || 'Could not sign the photo upload.');
+        let uploadedAsset = photo.uploaded || null;
+        if (!uploadedAsset?.public_id) {
+          const signResponse = await fetch(`${API_URL}/api/tributes/${encToken}/photos/sign`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ key }),
+          });
+          const sign = await signResponse.json().catch(() => ({}));
+          if (!signResponse.ok) throw new Error(sign.detail || 'Could not sign the photo upload.');
 
-        const form = new FormData();
-        form.append('file', photo.file, photo.file.name || 'photo.jpg');
-        form.append('api_key', sign.api_key);
-        form.append('timestamp', String(sign.timestamp));
-        form.append('signature', sign.signature);
-        form.append('folder', sign.folder);
-        form.append('public_id', sign.public_id);
-        form.append('overwrite', sign.overwrite || 'false');
-        form.append('allowed_formats', sign.allowed_formats);
-        if (sign.moderation) form.append('moderation', sign.moderation);
-        await uploadCloudinaryFile(
-          `https://api.cloudinary.com/v1_1/${sign.cloud_name}/image/upload`,
-          form
-        );
+          const form = new FormData();
+          form.append('file', photo.file, photo.file.name || 'photo.jpg');
+          form.append('api_key', sign.api_key);
+          form.append('timestamp', String(sign.timestamp));
+          form.append('signature', sign.signature);
+          form.append('folder', sign.folder);
+          form.append('public_id', sign.public_id);
+          form.append('overwrite', sign.overwrite || 'false');
+          form.append('allowed_formats', sign.allowed_formats);
+          if (sign.moderation) form.append('moderation', sign.moderation);
+          const uploaded = await uploadCloudinaryFile(
+            `https://api.cloudinary.com/v1_1/${sign.cloud_name}/image/upload`,
+            form
+          );
+          uploadedAsset = {
+            url: uploaded.secure_url,
+            public_id: uploaded.public_id || sign.public_id,
+            resource_type: uploaded.resource_type || 'image',
+          };
+          await updateMediaDraft((current) => ({
+            ...current,
+            photos: current.photos.map((item) =>
+              item.id === photo.id ? { ...item, uploaded: uploadedAsset } : item
+            ),
+          }));
+        }
         const saveResponse = await fetch(`${API_URL}/api/tributes/${encToken}/photos`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ key, public_id: sign.public_id, caption: photo.caption || '' }),
+          body: JSON.stringify({ key, public_id: uploadedAsset.public_id, caption: photo.caption || '' }),
         });
         const saved = await saveResponse.json().catch(() => ({}));
         if (!saveResponse.ok) throw new Error(saved.detail || 'Photo uploaded but could not be attached.');
@@ -3557,35 +3616,48 @@ const stripAndCompressImage = (file) =>
         setMediaUploadIsVideo(true);
         setMediaUploadPercent(0);
         setMediaUploadStatus(strings.media_uploading_video.replace('{percent}', '0'));
-        const signResponse = await fetch(`${API_URL}/api/tributes/${encToken}/video/sign`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ key }),
-        });
-        const sign = await signResponse.json().catch(() => ({}));
-        if (!signResponse.ok) throw new Error(sign.detail || 'Could not sign the video upload.');
-        const form = new FormData();
-        form.append('file', videoDraft.file, videoDraft.file.name);
-        form.append('api_key', sign.api_key);
-        form.append('timestamp', String(sign.timestamp));
-        form.append('signature', sign.signature);
-        form.append('folder', sign.folder);
-        form.append('public_id', sign.public_id);
-        form.append('overwrite', sign.overwrite || 'false');
-        form.append('allowed_formats', sign.allowed_formats);
-        if (sign.moderation) form.append('moderation', sign.moderation);
-        await uploadCloudinaryFile(
-          `https://api.cloudinary.com/v1_1/${sign.cloud_name}/video/upload`,
-          form,
-          (percent) => {
-            setMediaUploadPercent(percent);
-            setMediaUploadStatus(strings.media_uploading_video.replace('{percent}', String(percent)));
-          }
-        );
+        let uploadedAsset = videoDraft.uploaded || null;
+        if (!uploadedAsset?.public_id) {
+          const signResponse = await fetch(`${API_URL}/api/tributes/${encToken}/video/sign`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ key }),
+          });
+          const sign = await signResponse.json().catch(() => ({}));
+          if (!signResponse.ok) throw new Error(sign.detail || 'Could not sign the video upload.');
+          const form = new FormData();
+          form.append('file', videoDraft.file, videoDraft.file.name);
+          form.append('api_key', sign.api_key);
+          form.append('timestamp', String(sign.timestamp));
+          form.append('signature', sign.signature);
+          form.append('folder', sign.folder);
+          form.append('public_id', sign.public_id);
+          form.append('overwrite', sign.overwrite || 'false');
+          form.append('allowed_formats', sign.allowed_formats);
+          if (sign.moderation) form.append('moderation', sign.moderation);
+          const uploaded = await uploadCloudinaryFile(
+            `https://api.cloudinary.com/v1_1/${sign.cloud_name}/video/upload`,
+            form,
+            (percent) => {
+              setMediaUploadPercent(percent);
+              setMediaUploadStatus(strings.media_uploading_video.replace('{percent}', String(percent)));
+            },
+            120000
+          );
+          uploadedAsset = {
+            url: uploaded.secure_url,
+            public_id: uploaded.public_id || sign.public_id,
+            resource_type: uploaded.resource_type || 'video',
+          };
+          await updateMediaDraft((current) => ({
+            ...current,
+            video: current.video ? { ...current.video, uploaded: uploadedAsset } : current.video,
+          }));
+        }
         const saveResponse = await fetch(`${API_URL}/api/tributes/${encToken}/video`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ key, public_id: sign.public_id }),
+          body: JSON.stringify({ key, public_id: uploadedAsset.public_id }),
         });
         const saved = await saveResponse.json().catch(() => ({}));
         if (!saveResponse.ok) throw new Error(saved.detail || 'Video could not be attached.');
