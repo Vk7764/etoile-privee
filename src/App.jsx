@@ -50,6 +50,9 @@ if (import.meta.env.PROD && API_URL.includes('localhost')) {
 }
 const MIN_USD = 1000;
 const MAX_USD = 5500;
+const HIGH_TIER_LOCKED = true;
+const MAX_ACTIVE_TIER_USD = 4000;
+const EDITABLE_MAX_USD = HIGH_TIER_LOCKED ? MAX_ACTIVE_TIER_USD : MAX_USD;
 const VAULT_STORAGE_KEY = 'etoile_privee_minted_vault_v1';
 const OWNER_KEY_STORAGE = 'etoile_privee_owner_key_v1';
 
@@ -472,7 +475,7 @@ function EtoileBrandLogo({ size = 40, className = '' }) {
 
 function clampUsd(val) {
   const num = Math.floor(Number(val) || MIN_USD);
-  return Math.min(MAX_USD, Math.max(MIN_USD, num));
+  return Math.min(EDITABLE_MAX_USD, Math.max(MIN_USD, num));
 }
 
 function getTierConfig(amountUsd) {
@@ -2227,6 +2230,10 @@ export default function App() {
   const handleCashfreeCheckout = async (isLiveTest = false) => {
     const clientRequestId = (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`).replace(/-/g, '').slice(0, 40);
     setPaymentError('');
+    if (HIGH_TIER_LOCKED && Number(amountUsd) > MAX_ACTIVE_TIER_USD) {
+      setAmountUsd(MAX_ACTIVE_TIER_USD);
+      return;
+    }
     const enforcedUsd = clampUsd(amountUsd);
     setAmountUsd(enforcedUsd);
 
@@ -2325,6 +2332,10 @@ export default function App() {
 
   const handleLocalhostSimulate = async () => {
     setPaymentError('');
+    if (HIGH_TIER_LOCKED && Number(amountUsd) > MAX_ACTIVE_TIER_USD) {
+      setAmountUsd(MAX_ACTIVE_TIER_USD);
+      return;
+    }
     const enforcedUsd = clampUsd(amountUsd);
     setAmountUsd(enforcedUsd);
 
@@ -3595,10 +3606,13 @@ const stripAndCompressImage = (file) =>
                   <input
                     type="number"
                     min={MIN_USD}
-                    max={MAX_USD}
+                    max={EDITABLE_MAX_USD}
                     step={100}
                     value={amountUsd}
-                    onChange={(e) => setAmountUsd(e.target.value)}
+                    onChange={(e) => {
+                      const nextAmount = e.target.value;
+                      setAmountUsd(Number(nextAmount) > EDITABLE_MAX_USD ? EDITABLE_MAX_USD : nextAmount);
+                    }}
                     onBlur={() => setAmountUsd(clampUsd(amountUsd))}
                     className="w-full pl-9 pr-4 py-2.5 rounded-xl bg-[#07080B] border border-[#D4AF37]/45 text-lg font-serif font-bold text-[#FDE68A] focus:outline-none focus:border-[#D4AF37]"
                   />
@@ -3611,7 +3625,7 @@ const stripAndCompressImage = (file) =>
               <input
                 type="range"
                 min={MIN_USD}
-                max={MAX_USD}
+                max={EDITABLE_MAX_USD}
                 step={100}
                 value={clampUsd(amountUsd)}
                 onChange={(e) => setAmountUsd(Number(e.target.value))}
@@ -3624,21 +3638,36 @@ const stripAndCompressImage = (file) =>
                   { val: 2000, label: '$2K' },
                   { val: 3500, label: '$3.5K' },
                   { val: 5000, label: '$5K' },
-                ].map((preset) => (
-                  <button
-                    key={preset.val}
-                    type="button"
-                    onClick={() => setAmountUsd(preset.val)}
-                    className={`py-2 rounded-lg text-xs border transition cursor-pointer touch-manipulation ${
-                      Number(amountUsd) === preset.val
-                        ? 'bg-[#D4AF37]/20 border-[#D4AF37] text-[#FDE68A] font-semibold'
-                        : 'bg-[#07080B] border-[#D4AF37]/20 text-[#FAF6EE]/75 hover:border-[#D4AF37]/50'
-                    }`}
-                  >
-                    {preset.label}
-                  </button>
-                ))}
+                ].map((preset) => {
+                  const locked = HIGH_TIER_LOCKED && preset.val > MAX_ACTIVE_TIER_USD;
+                  return (
+                    <button
+                      key={preset.val}
+                      type="button"
+                      disabled={locked}
+                      aria-disabled={locked}
+                      onClick={() => setAmountUsd(preset.val)}
+                      className={`py-2 rounded-lg text-xs border transition touch-manipulation ${
+                        locked
+                          ? 'bg-[#07080B] border-[#D4AF37]/20 text-[#FAF6EE]/50 opacity-60 cursor-not-allowed'
+                          : Number(amountUsd) === preset.val
+                            ? 'bg-[#D4AF37]/20 border-[#D4AF37] text-[#FDE68A] font-semibold cursor-pointer'
+                            : 'bg-[#07080B] border-[#D4AF37]/20 text-[#FAF6EE]/75 hover:border-[#D4AF37]/50 cursor-pointer'
+                      }`}
+                    >
+                      <span className="inline-flex items-center justify-center gap-1.5">
+                        {preset.label}
+                        {locked && <Lock className="w-3 h-3" aria-hidden="true" />}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
+              {HIGH_TIER_LOCKED && (
+                <p className="mt-2.5 text-center text-[11px] leading-relaxed text-[#FAF6EE]/55">
+                  {T.tier_lock_note}
+                </p>
+              )}
             </div>
 
             <div className="rounded-2xl border border-[#D4AF37]/40 bg-[#0C0D12] p-4 sm:p-6">
@@ -3816,34 +3845,45 @@ const stripAndCompressImage = (file) =>
                 color: '#FDE68A',
                 perks: ['Initials Star Constellation', 'Golden Meteor Showers', 'Full Spatial Symphony', 'One-of-One Patron Seal'],
               },
-            ].map((t) => (
-              <button
-                key={t.title}
-                type="button"
-                onClick={() => setAmountUsd(t.val)}
-                className={`text-left rounded-2xl border p-5 transition cursor-pointer touch-manipulation ${
-                  tierInfo.name === t.title
-                    ? 'border-[#D4AF37] bg-[#12100A] shadow-[0_0_30px_rgba(212,175,55,0.15)]'
-                    : 'border-[#D4AF37]/20 bg-[#090A0F] hover:border-[#D4AF37]/45'
-                }`}
-              >
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs font-semibold uppercase tracking-wider" style={{ color: t.color }}>
-                    {t.title}
-                  </span>
-                  <Star className="w-3.5 h-3.5" style={{ color: t.color }} />
-                </div>
-                <p className="text-2xl font-serif font-bold text-[#FAF6EE] mb-3">{t.price}</p>
-                <ul className="space-y-1.5 text-xs text-[#FAF6EE]/70">
-                  {t.perks.map((p) => (
-                    <li key={p} className="flex items-center gap-1.5">
-                      <span className="w-1 h-1 rounded-full bg-[#D4AF37]" />
-                      {p}
-                    </li>
-                  ))}
-                </ul>
-              </button>
-            ))}
+            ].map((t) => {
+              const locked = HIGH_TIER_LOCKED && t.val > MAX_ACTIVE_TIER_USD;
+              return (
+                <button
+                  key={t.title}
+                  type="button"
+                  disabled={locked}
+                  aria-disabled={locked}
+                  onClick={() => setAmountUsd(t.val)}
+                  className={`text-left rounded-2xl border p-5 transition touch-manipulation ${
+                    locked
+                      ? 'border-[#D4AF37]/15 bg-[#07080B] opacity-60 cursor-not-allowed'
+                      : tierInfo.name === t.title
+                        ? 'border-[#D4AF37] bg-[#12100A] shadow-[0_0_30px_rgba(212,175,55,0.15)]'
+                        : 'border-[#D4AF37]/20 bg-[#090A0F] hover:border-[#D4AF37]/45 cursor-pointer'
+                  }`}
+                >
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-xs font-semibold uppercase tracking-wider" style={{ color: t.color }}>
+                      {t.title}
+                    </span>
+                    {locked ? (
+                      <Lock className="w-3.5 h-3.5 text-[#FAF6EE]/55" aria-hidden="true" />
+                    ) : (
+                      <Star className="w-3.5 h-3.5" style={{ color: t.color }} />
+                    )}
+                  </div>
+                  <p className="text-2xl font-serif font-bold text-[#FAF6EE] mb-3">{t.price}</p>
+                  <ul className="space-y-1.5 text-xs text-[#FAF6EE]/70">
+                    {t.perks.map((p) => (
+                      <li key={p} className="flex items-center gap-1.5">
+                        <span className="w-1 h-1 rounded-full bg-[#D4AF37]" />
+                        {p}
+                      </li>
+                    ))}
+                  </ul>
+                </button>
+              );
+            })}
           </div>
         </section>
       </main>
