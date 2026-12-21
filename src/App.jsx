@@ -3265,7 +3265,7 @@ export default function App() {
           const names = issues.map((item) => item.label).join(', ');
           const warning = makeT(lang).media_checkout_blocked.replace('{items}', names);
           setPaymentError(warning);
-          setMediaUploadError(warning);
+          if (uploaded) setMediaUploadError(warning);
           return;
         }
       }
@@ -4174,7 +4174,7 @@ const stripAndCompressImage = (file) =>
                 strings.media_uploading_video.replace('{percent}', String(progress.uploaded))
               );
             },
-            120000
+            300000
           );
           uploadedAsset = {
             url: uploaded.secure_url,
