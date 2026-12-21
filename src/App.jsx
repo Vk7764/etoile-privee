@@ -93,6 +93,110 @@ function getInitialRecipientViewMode(token) {
   }
 }
 
+const MEDIA_DRAFT_DB = 'etoile-privee-media-drafts';
+const MEDIA_DRAFT_KEY = 'pending-media';
+
+function openMediaDraftDatabase() {
+  return new Promise((resolve, reject) => {
+    if (!('indexedDB' in window)) {
+      reject(new Error('IndexedDB is unavailable in this browser.'));
+      return;
+    }
+    const request = window.indexedDB.open(MEDIA_DRAFT_DB, 1);
+    request.onupgradeneeded = () => {
+      if (!request.result.objectStoreNames.contains('drafts')) {
+        request.result.createObjectStore('drafts');
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error('Could not open media drafts.'));
+  });
+}
+
+async function readMediaDraft() {
+  const database = await openMediaDraftDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction('drafts', 'readonly');
+    const request = transaction.objectStore('drafts').get(MEDIA_DRAFT_KEY);
+    request.onsuccess = () => resolve(request.result || { photos: [], video: null });
+    transaction.oncomplete = () => database.close();
+    transaction.onerror = () => {
+      database.close();
+      reject(transaction.error || new Error('Could not read staged media.'));
+    };
+  });
+}
+
+async function writeMediaDraft(draft) {
+  const database = await openMediaDraftDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction('drafts', 'readwrite');
+    const hasMedia = draft.photos.length > 0 || Boolean(draft.video);
+    if (hasMedia) {
+      transaction.objectStore('drafts').put(draft, MEDIA_DRAFT_KEY);
+    } else {
+      transaction.objectStore('drafts').delete(MEDIA_DRAFT_KEY);
+    }
+    transaction.oncomplete = () => {
+      database.close();
+      resolve();
+    };
+    transaction.onerror = () => {
+      database.close();
+      reject(transaction.error || new Error('Could not save staged media.'));
+    };
+  });
+}
+
+function readVideoMetadata(file) {
+  return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(file);
+    const video = document.createElement('video');
+    video.preload = 'metadata';
+    video.onloadedmetadata = () => {
+      const duration = video.duration;
+      URL.revokeObjectURL(objectUrl);
+      video.removeAttribute('src');
+      video.load();
+      resolve({ duration, width: video.videoWidth, height: video.videoHeight });
+    };
+    video.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error('Could not read video metadata.'));
+    };
+    video.src = objectUrl;
+  });
+}
+
+function uploadCloudinaryFile(url, form, onProgress) {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open('POST', url);
+    request.upload.onprogress = (event) => {
+      if (event.lengthComputable && onProgress) {
+        onProgress(Math.min(100, Math.round((event.loaded / event.total) * 100)));
+      }
+    };
+    request.onload = () => {
+      let data = {};
+      try {
+        data = JSON.parse(request.responseText);
+      } catch {
+        reject(new Error('Cloudinary returned an unreadable upload response.'));
+        return;
+      }
+      if (request.status < 200 || request.status >= 300 || !data.secure_url) {
+        reject(new Error(data?.error?.message || 'Cloudinary rejected the media upload.'));
+        return;
+      }
+      resolve(data);
+    };
+    request.onerror = () => reject(new Error('Media upload failed. Check your connection and retry.'));
+    request.onabort = () => reject(new Error('Media upload was interrupted.'));
+    request.send(form);
+  });
+}
+
 const COMPOSE_PLACEHOLDER = {
   en: 'Write what really happened and how you feel. Only real moments and facts you mention will be used, nothing will be made up.',
   hi: 'बताइए क्या चल रहा है, आप क्या कहना चाहते हैं, कोई उलझन है, या कोई ख़ास याद जो इसमें होनी चाहिए?',
@@ -1412,6 +1516,315 @@ function SenderPreviewBadge({ label }) {
   );
 }
 
+function MediaPhotoPreview({ file, url, alt = '' }) {
+  const [objectUrl, setObjectUrl] = useState('');
+  useEffect(() => {
+    if (!file) {
+      setObjectUrl('');
+      return undefined;
+    }
+    const previewUrl = URL.createObjectURL(file);
+    setObjectUrl(previewUrl);
+    return () => URL.revokeObjectURL(previewUrl);
+  }, [file]);
+  const src = objectUrl || url;
+  return src ? <img src={src} alt={alt} className="h-full w-full object-cover" /> : null;
+}
+
+function MediaVideoPreview({ file, url }) {
+  const [objectUrl, setObjectUrl] = useState('');
+  useEffect(() => {
+    if (!file) {
+      setObjectUrl('');
+      return undefined;
+    }
+    const previewUrl = URL.createObjectURL(file);
+    setObjectUrl(previewUrl);
+    return () => URL.revokeObjectURL(previewUrl);
+  }, [file]);
+  const src = objectUrl || url;
+  return src ? <video src={src} muted playsInline preload="metadata" className="h-full w-full object-cover" /> : null;
+}
+
+function formatVideoDuration(duration) {
+  if (!Number.isFinite(duration) || duration < 0) return '0:00';
+  return `${Math.floor(duration / 60)}:${String(Math.floor(duration % 60)).padStart(2, '0')}`;
+}
+
+function VelvetMemoryGallery({ photos, translations }) {
+  const items = Array.isArray(photos) ? photos.filter((photo) => photo?.url) : [];
+  const [index, setIndex] = useState(0);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const touchStartRef = useRef(null);
+  const touchMovedRef = useRef(false);
+  const photo = items[Math.min(index, Math.max(items.length - 1, 0))];
+  const move = useCallback(
+    (direction) => setIndex((current) => (current + direction + items.length) % items.length),
+    [items.length]
+  );
+
+  useEffect(() => {
+    setIndex((current) => Math.min(current, Math.max(items.length - 1, 0)));
+  }, [items.length]);
+
+  useEffect(() => {
+    if (!lightboxOpen) return undefined;
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') setLightboxOpen(false);
+      if (items.length > 1 && event.key === 'ArrowRight') move(1);
+      if (items.length > 1 && event.key === 'ArrowLeft') move(-1);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [items.length, lightboxOpen, move]);
+
+  if (!items.length) return null;
+
+  const handleTouchEnd = (event) => {
+    if (touchStartRef.current === null || items.length < 2) return;
+    const delta = event.changedTouches[0].clientX - touchStartRef.current;
+    if (Math.abs(delta) > 42) {
+      touchMovedRef.current = true;
+      event.preventDefault();
+      move(delta < 0 ? 1 : -1);
+    }
+    touchStartRef.current = null;
+  };
+
+  return (
+    <section className="mb-7 text-left" aria-label={translations.media_gallery_title}>
+      <style>{`
+        @keyframes velvet-memory-zoom {
+          from { transform: scale(1.015); }
+          to { transform: scale(1.075); }
+        }
+        @keyframes velvet-memory-fade {
+          from { opacity: 0.35; }
+          to { opacity: 1; }
+        }
+        .velvet-memory-photo {
+          animation: velvet-memory-zoom 16s ease-in-out infinite alternate, velvet-memory-fade 420ms ease-out;
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .velvet-memory-photo { animation: none; }
+        }
+      `}</style>
+      <h2 className="mb-3 text-center text-xs uppercase tracking-[0.2em] text-[#D4AF37]">
+        {translations.media_gallery_title}
+      </h2>
+      <div
+        className="relative overflow-hidden rounded-2xl border border-[#D4AF37]/40 bg-[#050507]/75 p-1.5 shadow-[0_0_34px_rgba(212,175,55,0.12)]"
+        onTouchStart={(event) => {
+          touchStartRef.current = event.touches[0].clientX;
+          touchMovedRef.current = false;
+        }}
+        onTouchEnd={handleTouchEnd}
+      >
+        <button
+          type="button"
+          onClick={(event) => {
+            if (touchMovedRef.current) {
+              touchMovedRef.current = false;
+              event.preventDefault();
+              return;
+            }
+            setLightboxOpen(true);
+          }}
+          className="group relative block aspect-[4/3] w-full overflow-hidden rounded-xl bg-[#0A0B0F] sm:aspect-[16/10]"
+          aria-label={translations.media_gallery_title}
+        >
+          <img
+            key={photo?.url}
+            src={photo?.url}
+            alt={photo?.caption || translations.media_gallery_title}
+            className="velvet-memory-photo h-full w-full object-cover"
+          />
+          {photo?.caption && (
+            <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/35 to-transparent px-5 pb-5 pt-12 text-center font-serif text-sm italic text-[#FAF6EE]">
+              {photo.caption}
+            </span>
+          )}
+        </button>
+        {items.length > 1 && (
+          <>
+            <button
+              type="button"
+              onClick={() => move(-1)}
+              aria-label={translations.media_previous}
+              className="absolute left-3 top-1/2 hidden h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-[#D4AF37]/50 bg-[#050507]/75 text-2xl text-[#FDE68A] shadow-lg transition hover:bg-[#D4AF37]/20 sm:flex"
+            >
+              ‹
+            </button>
+            <button
+              type="button"
+              onClick={() => move(1)}
+              aria-label={translations.media_next}
+              className="absolute right-3 top-1/2 hidden h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-[#D4AF37]/50 bg-[#050507]/75 text-2xl text-[#FDE68A] shadow-lg transition hover:bg-[#D4AF37]/20 sm:flex"
+            >
+              ›
+            </button>
+          </>
+        )}
+      </div>
+      <div className="mt-2 flex items-center justify-center gap-2">
+        <span className="text-[10px] text-[#FAF6EE]/65">
+          {index + 1} / {items.length}
+        </span>
+        {items.length > 1 && (
+          <div className="flex items-center gap-1.5" aria-label={translations.media_gallery_title}>
+            {items.map((item, dotIndex) => (
+              <button
+                key={`${item.public_id || item.url}-dot`}
+                type="button"
+                onClick={() => setIndex(dotIndex)}
+                aria-label={`${dotIndex + 1} / ${items.length}`}
+                aria-current={dotIndex === index}
+                className={`h-1.5 rounded-full transition-all ${
+                  dotIndex === index ? 'w-5 bg-[#D4AF37]' : 'w-1.5 bg-[#FAF6EE]/35'
+                }`}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+
+      {lightboxOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={translations.media_gallery_title}
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-[#030305]/95 p-4 backdrop-blur-md"
+          onClick={() => setLightboxOpen(false)}
+        >
+          <button
+            type="button"
+            aria-label={translations.media_close}
+            onClick={() => setLightboxOpen(false)}
+            className="absolute right-4 top-4 z-10 rounded-full border border-[#D4AF37]/45 bg-[#090A0F] p-2 text-[#FDE68A]"
+          >
+            <X className="h-5 w-5" />
+          </button>
+          {items.length > 1 && (
+            <>
+              <button
+                type="button"
+                aria-label={translations.media_previous}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  move(-1);
+                }}
+                className="absolute left-2 z-10 rounded-full border border-[#D4AF37]/45 bg-[#090A0F]/80 px-3 py-2 text-2xl text-[#FDE68A] sm:left-6"
+              >
+                ‹
+              </button>
+              <button
+                type="button"
+                aria-label={translations.media_next}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  move(1);
+                }}
+                className="absolute right-2 z-10 rounded-full border border-[#D4AF37]/45 bg-[#090A0F]/80 px-3 py-2 text-2xl text-[#FDE68A] sm:right-6"
+              >
+                ›
+              </button>
+            </>
+          )}
+          <figure className="max-h-[90vh] max-w-[92vw]" onClick={(event) => event.stopPropagation()}>
+            <img
+              key={`lightbox-${photo?.url}`}
+              src={photo?.url}
+              alt={photo?.caption || translations.media_gallery_title}
+              className="max-h-[82vh] max-w-[92vw] rounded-xl border border-[#D4AF37]/45 object-contain shadow-[0_0_60px_rgba(212,175,55,0.16)]"
+            />
+            {photo?.caption && (
+              <figcaption className="mt-3 text-center font-serif text-sm italic text-[#FAF6EE]/90">
+                {photo.caption}
+              </figcaption>
+            )}
+          </figure>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function PrivateFilmCard({ url, duration, translations, onPlay, onPause, onEnded }) {
+  const videoRef = useRef(null);
+  const [playing, setPlaying] = useState(false);
+  const [aspectRatio, setAspectRatio] = useState(16 / 9);
+  if (!url) return null;
+  const durationLabel = Number.isFinite(duration)
+    ? `${Math.floor(duration / 60)}:${String(Math.floor(duration % 60)).padStart(2, '0')}`
+    : '';
+  return (
+    <section className="mb-7 text-left">
+      <h2 className="mb-3 text-center text-xs uppercase tracking-[0.2em] text-[#D4AF37]">
+        {translations.media_film_title}
+      </h2>
+      <div className="mx-auto max-w-xl rounded-2xl border border-[#D4AF37]/40 bg-[#08090D] p-1.5 shadow-[0_0_34px_rgba(212,175,55,0.12)]">
+        <div
+          className="relative mx-auto overflow-hidden rounded-xl bg-[#050507]"
+          style={{
+            aspectRatio,
+            width: aspectRatio < 1 ? 'min(100%, 38vh)' : '100%',
+            maxHeight: '68vh',
+          }}
+        >
+          <div
+            aria-hidden="true"
+            className="absolute -inset-8 scale-110 bg-[radial-gradient(ellipse_at_center,rgba(212,175,55,0.14),rgba(10,11,15,0.94)_68%)] blur-2xl"
+          />
+          <video
+            ref={videoRef}
+            src={url}
+            playsInline
+            preload="metadata"
+            controls={playing}
+            onLoadedMetadata={(event) => {
+              const { videoWidth, videoHeight } = event.currentTarget;
+              if (videoWidth && videoHeight) setAspectRatio(videoWidth / videoHeight);
+            }}
+            onPlay={() => {
+              setPlaying(true);
+              onPlay();
+            }}
+            onPause={() => {
+              setPlaying(false);
+              onPause();
+            }}
+            onEnded={() => {
+              setPlaying(false);
+              onEnded();
+            }}
+            className="absolute inset-0 z-[1] h-full w-full object-contain"
+          />
+          {!playing && (
+            <button
+              type="button"
+              onClick={() => videoRef.current?.play().catch(() => {})}
+              className="absolute inset-0 z-[2] flex flex-col items-center justify-center gap-2 bg-[#050507]/15 text-[#FAF6EE] transition hover:bg-[#050507]/5"
+              aria-label={translations.media_watch_film}
+            >
+              <span className="flex h-14 w-14 items-center justify-center rounded-full border border-[#D4AF37]/75 bg-[#050507]/70 text-[#FDE68A] shadow-[0_0_28px_rgba(212,175,55,0.22)]">
+                <Play className="ml-1 h-5 w-5 fill-current" />
+              </span>
+              <span className="rounded-full bg-[#050507]/70 px-3 py-1 text-[10px] uppercase tracking-[0.18em] text-[#FDE68A]">
+                {translations.media_watch_film}
+              </span>
+            </button>
+          )}
+        </div>
+        {durationLabel && (
+          <p className="px-2 pt-2 text-right text-[10px] text-[#FAF6EE]/55">
+            {durationLabel} / 1:00
+          </p>
+        )}
+      </div>
+    </section>
+  );
+}
+
 export default function App() {
   const { tributeToken, callbackOrderId } = useMemo(() => {
     const params = new URLSearchParams(window.location.search);
@@ -1512,8 +1925,23 @@ export default function App() {
   const [composeSource, setComposeSource] = useState('');
   const [replyError, setReplyError] = useState('');
   const [unlockDate, setUnlockDate] = useState('');
-  const [photoBusy, setPhotoBusy] = useState(false);
-  const [photoMsg, setPhotoMsg] = useState('');
+  const [mediaDraft, setMediaDraft] = useState({ photos: [], video: null, targetToken: '' });
+  const mediaDraftRef = useRef({ photos: [], video: null, targetToken: '' });
+  const mediaDraftWriteQueueRef = useRef(Promise.resolve());
+  const [mediaDraftReady, setMediaDraftReady] = useState(false);
+  const [mediaDraftStorageAvailable, setMediaDraftStorageAvailable] = useState(false);
+  const [mediaPanelOpen, setMediaPanelOpen] = useState(false);
+  const [mediaStagingBusy, setMediaStagingBusy] = useState(false);
+  const [mediaUploadBusy, setMediaUploadBusy] = useState(false);
+  const [mediaUploadStatus, setMediaUploadStatus] = useState('');
+  const [mediaUploadError, setMediaUploadError] = useState('');
+  const [mediaUploadPercent, setMediaUploadPercent] = useState(0);
+  const [mediaUploadIsVideo, setMediaUploadIsVideo] = useState(false);
+  const [mediaUploadTargetToken, setMediaUploadTargetToken] = useState('');
+  const mediaUploadLockRef = useRef(false);
+  const mediaStagingRef = useRef(false);
+  const photoMutationQueueRef = useRef(Promise.resolve());
+  const resumeSymphonyAfterFilmRef = useRef(false);
   // Recipient ka page sender ki language mein khulega, kyunki message bhi wahi hai
   const [recipientLangPick, setRecipientLangPick] = useState('');
   const activeLang = recipientLangPick || (tributeToken && verifiedTribute?.locale ? verifiedTribute.locale : lang);
@@ -1701,6 +2129,44 @@ export default function App() {
   useEffect(() => {
     refreshOwnerVault().catch((error) => console.warn('Could not load the vault.', error));
   }, [refreshOwnerVault]);
+
+  useEffect(() => {
+    let cancelled = false;
+    let storageReady = false;
+    if (tributeToken) {
+      setMediaDraftReady(true);
+      return undefined;
+    }
+    readMediaDraft()
+      .then((draft) => {
+        if (cancelled) return;
+        const restored = {
+          photos: Array.isArray(draft?.photos) ? draft.photos.filter((item) => item?.file) : [],
+          video: draft?.video?.file ? draft.video : null,
+          targetToken: typeof draft?.targetToken === 'string' ? draft.targetToken : '',
+        };
+        mediaDraftRef.current = restored;
+        setMediaDraft(restored);
+        setMediaUploadTargetToken((current) => restored.targetToken || current);
+        storageReady = true;
+      })
+      .catch((error) => {
+        console.error('Could not restore staged media from IndexedDB.', error);
+        if (!cancelled) {
+          setMediaDraftStorageAvailable(false);
+          setMediaUploadError(error.message || 'IndexedDB media draft could not be opened.');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setMediaDraftStorageAvailable(storageReady);
+          setMediaDraftReady(true);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [tributeToken]);
 
   useEffect(() => {
     if (vaultDrawerOpen) {
@@ -1977,12 +2443,29 @@ export default function App() {
   }, []);
 
   const toggleSymphony = () => {
+    resumeSymphonyAfterFilmRef.current = false;
     if (isPlayingAudio) {
       stopSymphony();
     } else {
       startSymphony(tierInfo.tier, activeData.symphony_id || 'celesta');
     }
   };
+
+  const pauseSymphonyForFilm = useCallback(() => {
+    resumeSymphonyAfterFilmRef.current = isPlayingAudio;
+    if (isPlayingAudio) {
+      stopSymphony();
+      if (audioCtxRef.current?.state === 'running') {
+        audioCtxRef.current.suspend().catch(() => {});
+      }
+    }
+  }, [isPlayingAudio, stopSymphony]);
+
+  const resumeSymphonyAfterFilm = useCallback(() => {
+    if (!resumeSymphonyAfterFilmRef.current) return;
+    resumeSymphonyAfterFilmRef.current = false;
+    startSymphony(tierInfo.tier, activeData.symphony_id || 'celesta');
+  }, [activeData.symphony_id, startSymphony, tierInfo.tier]);
 
   const handleSelectSymphony = (newSymId) => {
     setSymphonyId(newSymId);
@@ -2331,11 +2814,38 @@ export default function App() {
         show_amount: showAmount,
         occasion,
         secondary_occasion: secondaryOccasion || null,
+        photo_url: verifyData.photo_url || null,
+        audio_url: verifyData.audio_url || null,
+        photos:
+          Array.isArray(verifyData.photos) && verifyData.photos.length > 0
+            ? verifyData.photos
+            : verifyData.photo_url
+              ? [{ url: verifyData.photo_url, caption: '' }]
+              : [],
+        video_url: verifyData.video_url || null,
+        video_public_id: verifyData.video_public_id || null,
+        video_duration: verifyData.video_duration || null,
         pre_reveal_mode: isApologyCard(occasion, secondaryOccasion) ? 'none' : preRevealMode,
         pre_reveal_responses: null,
         is_live_test: isLiveTest || Boolean(verifyData.is_live_test),
         minted_at: new Date().toISOString(),
       };
+      setMediaUploadTargetToken(verifyData.token);
+      if (mediaDraftRef.current.photos.length || mediaDraftRef.current.video) {
+        const targetOperation = mediaDraftWriteQueueRef.current.catch(() => {}).then(async () => {
+          const currentDraft = mediaDraftRef.current;
+          if (!currentDraft.photos.length && !currentDraft.video) return;
+          const targetedDraft = { ...currentDraft, targetToken: verifyData.token };
+          await writeMediaDraft(targetedDraft);
+          mediaDraftRef.current = targetedDraft;
+          setMediaDraft(targetedDraft);
+        });
+        mediaDraftWriteQueueRef.current = targetOperation;
+        targetOperation.catch((error) => {
+          setMediaDraftStorageAvailable(false);
+          setMediaUploadError(error.message || 'Could not associate staged media with the paid tribute.');
+        });
+      }
       setSettledData(record);
       saveToLocalVault(record);
       setBurstTrigger((n) => n + 1);
@@ -2361,6 +2871,18 @@ export default function App() {
   const handleCashfreeCheckout = async (isLiveTest = false) => {
     const clientRequestId = (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`).replace(/-/g, '').slice(0, 40);
     setPaymentError('');
+    if (mediaStagingRef.current) {
+      setPaymentError(T.media_staging_wait);
+      return;
+    }
+    if (
+      mediaDraftRef.current.targetToken &&
+      mediaDraftRef.current.targetToken !== (settledData?.token || '') &&
+      (mediaDraftRef.current.photos.length || mediaDraftRef.current.video)
+    ) {
+      setPaymentError(T.media_draft_target_error);
+      return;
+    }
     if (HIGH_TIER_LOCKED && Number(amountUsd) > MAX_ACTIVE_TIER_USD) {
       setAmountUsd(MAX_ACTIVE_TIER_USD);
       return;
@@ -2380,6 +2902,7 @@ export default function App() {
     }
 
     try {
+      await mediaDraftWriteQueueRef.current;
       // Cold start ke liye ek warm-up ping pehle
       await fetch(`${API_URL}/api/ping`).catch(() => {});
       const orderRes = await fetch(`${API_URL}/api/tributes/create-order`, {
@@ -2708,65 +3231,644 @@ const stripAndCompressImage = (file) =>
     img.src = url;
   });
 
-  const handleAddPhoto = async (rawFile) => {
-    if (!rawFile || !settledData) return;
-    let file;
-    try {
-      file = await stripAndCompressImage(rawFile);
-    } catch (err) {
-      setPhotoMsg(err.message);
+  const savedMediaPhotos = Array.isArray(settledData?.photos) && settledData.photos.length > 0
+    ? settledData.photos
+    : settledData?.photo_url
+      ? [{ url: settledData.photo_url, caption: '' }]
+      : [];
+  const savedMediaPhotosRef = useRef(savedMediaPhotos);
+  savedMediaPhotosRef.current = savedMediaPhotos;
+  const displayedMediaPhotos = [
+    ...savedMediaPhotos.map((photo) => ({
+      ...photo,
+      source: 'saved',
+      mediaKey: photo.public_id || `legacy:${photo.url}`,
+    })),
+    ...(
+      mediaDraft.targetToken && mediaDraft.targetToken !== (settledData?.token || '')
+        ? []
+        : mediaDraft.photos
+    ).map((photo) => ({
+      ...photo,
+      source: 'staged',
+      mediaKey: photo.id,
+    })),
+  ];
+  const mediaDraftBelongsToView =
+    !mediaDraft.targetToken || mediaDraft.targetToken === (settledData?.token || '');
+
+  const updateMediaDraft = useCallback((updater) => {
+    const operation = mediaDraftWriteQueueRef.current.catch(() => {}).then(async () => {
+      const current = mediaDraftRef.current;
+      const next = typeof updater === 'function' ? updater(current) : updater;
+      await writeMediaDraft(next);
+      mediaDraftRef.current = next;
+      setMediaDraft(next);
+      setMediaDraftStorageAvailable(true);
+      setMediaUploadError('');
+      return next;
+    });
+    mediaDraftWriteQueueRef.current = operation;
+    operation.catch((error) => {
+      setMediaDraftStorageAvailable(false);
+      setMediaUploadError(error.message || 'Could not save staged media in IndexedDB.');
+    });
+    return operation;
+  }, []);
+
+  const syncSettledMedia = useCallback((changes) => {
+    const token = settledData?.token;
+    setSettledData((current) => (current ? { ...current, ...changes } : current));
+    if (!token) return;
+    setMintedVault((current) => {
+      const updated = current.map((item) => (item.token === token ? { ...item, ...changes } : item));
+      try {
+        localStorage.setItem(VAULT_STORAGE_KEY, JSON.stringify(updated));
+      } catch {
+        // Keep the in-memory vault current if local storage is full.
+      }
+      return updated;
+    });
+  }, [settledData?.token]);
+
+  const handleStagePhoto = async (rawFile) => {
+    if (!rawFile) return;
+    if (!mediaDraftBelongsToView) {
+      setMediaUploadError(T.media_draft_target_error);
       return;
     }
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) {
-      setPhotoMsg('Please choose a JPG, PNG or WEBP image under 5 MB.');
+    if (!mediaDraftStorageAvailable) {
+      setMediaUploadError(T.media_storage_error);
       return;
     }
-    setPhotoBusy(true);
-    setPhotoMsg('');
-    const token = encodeURIComponent(settledData.token);
-    const key = getOwnerKey();
+    if (savedMediaPhotos.length + mediaDraftRef.current.photos.length >= 5) {
+      setMediaUploadError(T.media_photo_limit_error);
+      return;
+    }
+    if (settledData?.token) setMediaUploadTargetToken(settledData.token);
+    mediaStagingRef.current = true;
+    setMediaStagingBusy(true);
     try {
-      const signRes = await fetch(`${API_URL}/api/tributes/${token}/photo-sign`, {
+      const file = await stripAndCompressImage(rawFile);
+      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) {
+        throw new Error(T.media_photo_size_error);
+      }
+      await updateMediaDraft((current) => ({
+        ...current,
+        targetToken: settledData?.token || current.targetToken,
+        photos: [
+          ...current.photos,
+          {
+            id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
+            file,
+            caption: '',
+          },
+        ],
+      }));
+    } catch (error) {
+      setMediaUploadError(error.message || 'Photo could not be staged.');
+    } finally {
+      mediaStagingRef.current = false;
+      setMediaStagingBusy(false);
+    }
+  };
+
+  const handleStageVideo = async (file) => {
+    if (!file) return;
+    if (!mediaDraftBelongsToView) {
+      setMediaUploadError(T.media_draft_target_error);
+      return;
+    }
+    if (!mediaDraftStorageAvailable) {
+      setMediaUploadError(T.media_storage_error);
+      return;
+    }
+    const extension = file.name.split('.').pop()?.toLowerCase();
+    const allowed = ['video/mp4', 'video/webm', 'video/quicktime'].includes(file.type) ||
+      ['mp4', 'webm', 'mov'].includes(extension);
+    if (!allowed) {
+      setMediaUploadError(T.media_video_type_error);
+      return;
+    }
+    if (file.size > 50 * 1024 * 1024) {
+      setMediaUploadError(T.media_video_size_error);
+      return;
+    }
+    if (settledData?.token) setMediaUploadTargetToken(settledData.token);
+    mediaStagingRef.current = true;
+    setMediaStagingBusy(true);
+    try {
+      const metadata = await readVideoMetadata(file);
+      if (!Number.isFinite(metadata.duration) || metadata.duration < 0) {
+        throw new Error(T.media_video_read_error);
+      }
+      if (metadata.duration > 60) {
+        throw new Error(T.media_video_duration_error);
+      }
+      await updateMediaDraft((current) => ({
+        ...current,
+        targetToken: settledData?.token || current.targetToken,
+        video: {
+          id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
+          file,
+          duration: metadata.duration,
+        },
+      }));
+    } catch (error) {
+      setMediaUploadError(error.message || T.media_video_read_error);
+    } finally {
+      mediaStagingRef.current = false;
+      setMediaStagingBusy(false);
+    }
+  };
+
+  const updateSavedPhotoList = async (photos) => {
+    if (!settledData?.token) return;
+    const operation = photoMutationQueueRef.current.catch(() => {}).then(async () => {
+      const current = savedMediaPhotosRef.current;
+      const next = typeof photos === 'function' ? photos(current) : photos;
+      const response = await fetch(`${API_URL}/api/tributes/${encodeURIComponent(settledData.token)}/photos`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          key: getOwnerKey(),
+          photos: next.map(({ public_id, url, caption }) => ({ public_id: public_id || null, url, caption })),
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || 'Could not update the photo order or caption.');
+      savedMediaPhotosRef.current = data.photos;
+      syncSettledMedia({ photos: data.photos });
+      return data.photos;
+    });
+    photoMutationQueueRef.current = operation;
+    return operation;
+  };
+
+  const moveMediaPhoto = async (index, direction) => {
+    const targetIndex = index + direction;
+    const current = displayedMediaPhotos;
+    if (targetIndex < 0 || targetIndex >= current.length || current[targetIndex].source !== current[index].source) {
+      return;
+    }
+    try {
+      if (current[index].source === 'staged') {
+        await updateMediaDraft((draft) => {
+          const photos = [...draft.photos];
+          const stagedIndex = photos.findIndex((photo) => photo.id === current[index].id);
+          const stagedTarget = photos.findIndex((photo) => photo.id === current[targetIndex].id);
+          if (stagedIndex < 0 || stagedTarget < 0) return draft;
+          [photos[stagedIndex], photos[stagedTarget]] = [photos[stagedTarget], photos[stagedIndex]];
+          return { ...draft, photos };
+        });
+      } else {
+        const firstKey = current[index].mediaKey;
+        const secondKey = current[targetIndex].mediaKey;
+        await updateSavedPhotoList((photos) => {
+          const currentKeys = photos.map((photo) => photo.public_id || `legacy:${photo.url}`);
+          const firstIndex = currentKeys.indexOf(firstKey);
+          const secondIndex = currentKeys.indexOf(secondKey);
+          if (firstIndex < 0 || secondIndex < 0) return photos;
+          const reordered = [...photos];
+          [reordered[firstIndex], reordered[secondIndex]] = [reordered[secondIndex], reordered[firstIndex]];
+          return reordered;
+        });
+      }
+    } catch (error) {
+      setMediaUploadError(error.message || 'Could not reorder photos.');
+    }
+  };
+
+  const saveMediaCaption = async (photo, caption) => {
+    const cleanCaption = caption.slice(0, 120);
+    try {
+      if (photo.source === 'staged') {
+        await updateMediaDraft((draft) => ({
+          ...draft,
+          photos: draft.photos.map((item) => (item.id === photo.id ? { ...item, caption: cleanCaption } : item)),
+        }));
+      } else {
+        await updateSavedPhotoList((photos) =>
+          photos.map((item) =>
+            (item.public_id || `legacy:${item.url}`) === photo.mediaKey
+              ? { ...item, caption: cleanCaption }
+              : item
+          )
+        );
+      }
+    } catch (error) {
+      setMediaUploadError(error.message || 'Could not save the photo caption.');
+    }
+  };
+
+  const removeMediaPhoto = async (photo) => {
+    try {
+      if (photo.source === 'staged') {
+        await updateMediaDraft((draft) => ({
+          ...draft,
+          photos: draft.photos.filter((item) => item.id !== photo.id),
+        }));
+        return;
+      }
+      const response = await fetch(`${API_URL}/api/tributes/${encodeURIComponent(settledData.token)}/photos/delete`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ key }),
+        body: JSON.stringify({
+          key: getOwnerKey(),
+          public_id: photo.public_id || null,
+          legacy: !photo.public_id,
+        }),
       });
-      const sign = await signRes.json().catch(() => ({}));
-      if (!signRes.ok) throw new Error(sign.detail || 'Could not start photo upload.');
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || 'Could not remove this photo.');
+      syncSettledMedia({ photos: data.photos, photo_url: photo.public_id ? settledData.photo_url : null });
+    } catch (error) {
+      setMediaUploadError(error.message || 'Could not remove this photo.');
+    }
+  };
 
-      const form = new FormData();
-      form.append('file', file);
-      form.append('api_key', sign.api_key);
-      form.append('timestamp', String(sign.timestamp));
-      form.append('signature', sign.signature);
-      form.append('folder', sign.folder);
-      form.append('public_id', sign.public_id);
-      form.append('overwrite', 'false');
-      if (sign.moderation) form.append('moderation', sign.moderation);
+  const uploadStagedMedia = useCallback(async (token) => {
+    if (!token || mediaUploadLockRef.current) return;
+    const draft = mediaDraftRef.current;
+    if (!draft.photos.length && !draft.video) return;
+    if (!mediaDraftStorageAvailable) {
+      setMediaUploadError(T.media_storage_error);
+      return;
+    }
+    mediaUploadLockRef.current = true;
+    setMediaUploadBusy(true);
+    setMediaUploadIsVideo(false);
+    setMediaUploadError('');
+    const encToken = encodeURIComponent(token);
+    const key = getOwnerKey();
+    const strings = makeT(lang);
+    let photoNumber = 0;
+    const photoTotal = draft.photos.length;
+    try {
+      if (mediaDraftRef.current.targetToken !== token) {
+        await updateMediaDraft((current) => ({ ...current, targetToken: token }));
+      }
+      while (mediaDraftRef.current.photos.length) {
+        const photo = mediaDraftRef.current.photos[0];
+        photoNumber += 1;
+        setMediaUploadStatus(
+          strings.media_uploading_photo
+            .replace('{current}', String(photoNumber))
+            .replace('{total}', String(photoTotal))
+        );
+        const signResponse = await fetch(`${API_URL}/api/tributes/${encToken}/photos/sign`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ key }),
+        });
+        const sign = await signResponse.json().catch(() => ({}));
+        if (!signResponse.ok) throw new Error(sign.detail || 'Could not sign the photo upload.');
 
-      const upRes = await fetch(`https://api.cloudinary.com/v1_1/${sign.cloud_name}/image/upload`, {
-        method: 'POST',
-        body: form,
-      });
-      const up = await upRes.json().catch(() => ({}));
-      if (!upRes.ok || !up.secure_url) {
-        throw new Error(up?.error?.message || 'The photo was rejected. Try a different image.');
+        const form = new FormData();
+        form.append('file', photo.file, photo.file.name || 'photo.jpg');
+        form.append('api_key', sign.api_key);
+        form.append('timestamp', String(sign.timestamp));
+        form.append('signature', sign.signature);
+        form.append('folder', sign.folder);
+        form.append('public_id', sign.public_id);
+        form.append('overwrite', sign.overwrite || 'false');
+        form.append('allowed_formats', sign.allowed_formats);
+        if (sign.moderation) form.append('moderation', sign.moderation);
+        await uploadCloudinaryFile(
+          `https://api.cloudinary.com/v1_1/${sign.cloud_name}/image/upload`,
+          form
+        );
+        const saveResponse = await fetch(`${API_URL}/api/tributes/${encToken}/photos`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ key, public_id: sign.public_id, caption: photo.caption || '' }),
+        });
+        const saved = await saveResponse.json().catch(() => ({}));
+        if (!saveResponse.ok) throw new Error(saved.detail || 'Photo uploaded but could not be attached.');
+        syncSettledMedia({ photos: saved.photos });
+        await updateMediaDraft((current) => ({
+          ...current,
+          photos: current.photos.filter((item) => item.id !== photo.id),
+        }));
       }
 
-      const saveRes = await fetch(`${API_URL}/api/tributes/${token}/photo`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ key, url: up.secure_url }),
-      });
-      if (!saveRes.ok) throw new Error('Photo uploaded but could not be linked. Try again.');
-
-      setSettledData((d) => (d ? { ...d, photo_url: up.secure_url } : d));
-      setPhotoMsg('Photo added. The recipient will see it when they unveil the tribute.');
-    } catch (err) {
-      setPhotoMsg(err.message || 'Photo upload failed.');
+      const videoDraft = mediaDraftRef.current.video;
+      if (videoDraft) {
+        setMediaUploadIsVideo(true);
+        setMediaUploadPercent(0);
+        setMediaUploadStatus(strings.media_uploading_video.replace('{percent}', '0'));
+        const signResponse = await fetch(`${API_URL}/api/tributes/${encToken}/video/sign`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ key }),
+        });
+        const sign = await signResponse.json().catch(() => ({}));
+        if (!signResponse.ok) throw new Error(sign.detail || 'Could not sign the video upload.');
+        const form = new FormData();
+        form.append('file', videoDraft.file, videoDraft.file.name);
+        form.append('api_key', sign.api_key);
+        form.append('timestamp', String(sign.timestamp));
+        form.append('signature', sign.signature);
+        form.append('folder', sign.folder);
+        form.append('public_id', sign.public_id);
+        form.append('overwrite', sign.overwrite || 'false');
+        form.append('allowed_formats', sign.allowed_formats);
+        if (sign.moderation) form.append('moderation', sign.moderation);
+        await uploadCloudinaryFile(
+          `https://api.cloudinary.com/v1_1/${sign.cloud_name}/video/upload`,
+          form,
+          (percent) => {
+            setMediaUploadPercent(percent);
+            setMediaUploadStatus(strings.media_uploading_video.replace('{percent}', String(percent)));
+          }
+        );
+        const saveResponse = await fetch(`${API_URL}/api/tributes/${encToken}/video`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ key, public_id: sign.public_id }),
+        });
+        const saved = await saveResponse.json().catch(() => ({}));
+        if (!saveResponse.ok) throw new Error(saved.detail || 'Video could not be attached.');
+        syncSettledMedia({
+          video_url: saved.video_url,
+          video_public_id: saved.video_public_id,
+          video_duration: saved.video_duration,
+        });
+        await updateMediaDraft((current) => ({ ...current, video: null }));
+      }
+      setMediaUploadStatus(strings.media_upload_complete);
+    } catch (error) {
+      console.error('Media upload failed; staged files remain in IndexedDB.', error);
+      setMediaUploadError(error.message || strings.media_upload_failed);
     } finally {
-      setPhotoBusy(false);
+      mediaUploadLockRef.current = false;
+      setMediaUploadBusy(false);
     }
+  }, [lang, mediaDraftStorageAvailable, syncSettledMedia, updateMediaDraft]);
+
+  useEffect(() => {
+    if (
+      !settledData?.token ||
+      settledData.token !== mediaUploadTargetToken ||
+      !mediaDraftReady ||
+      mediaUploadLockRef.current
+    ) return;
+    if (!mediaDraft.photos.length && !mediaDraft.video) return;
+    setMediaPanelOpen(true);
+    uploadStagedMedia(settledData.token);
+  }, [
+    mediaDraft.photos.length,
+    mediaDraft.video?.id,
+    mediaDraftReady,
+    mediaUploadTargetToken,
+    settledData?.token,
+    uploadStagedMedia,
+  ]);
+
+  const deleteSavedVideo = async () => {
+    if (!settledData?.token) return;
+    try {
+      const response = await fetch(`${API_URL}/api/tributes/${encodeURIComponent(settledData.token)}/video`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: getOwnerKey() }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || 'Could not remove the video.');
+      syncSettledMedia({ video_url: null, video_public_id: null, video_duration: null });
+    } catch (error) {
+      setMediaUploadError(error.message || 'Could not remove the video.');
+    }
+  };
+
+  const renderMediaManager = () => {
+    const savedVideo = settledData?.video_url
+      ? {
+          url: settledData.video_url,
+          duration: settledData.video_duration,
+          saved: true,
+        }
+      : null;
+    const stagedVideo = mediaDraft.video && mediaDraftBelongsToView
+      ? {
+          file: mediaDraft.video.file,
+          duration: mediaDraft.video.duration,
+          saved: false,
+        }
+      : null;
+    const visibleVideo = stagedVideo || savedVideo;
+
+    return (
+      <div className="rounded-2xl border border-[#D4AF37]/30 bg-[#0C0D12] p-3.5 sm:p-4">
+        <button
+          type="button"
+          aria-expanded={mediaPanelOpen}
+          onClick={() => setMediaPanelOpen((open) => !open)}
+          className="flex w-full items-center justify-between gap-3 text-left"
+        >
+          <span>
+            <span className="block text-xs font-semibold tracking-wide text-[#FDE68A]">
+              {T.media_optional}
+            </span>
+            <span className="mt-1 block text-[10px] leading-relaxed text-[#FAF6EE]/50">
+              {T.media_description}
+            </span>
+          </span>
+          <span className="text-xl leading-none text-[#D4AF37]" aria-hidden="true">
+            {mediaPanelOpen ? '−' : '+'}
+          </span>
+        </button>
+
+        {mediaPanelOpen && (
+          <div className="mt-4 border-t border-[#D4AF37]/15 pt-4">
+            {!mediaDraftReady && <p className="mb-3 text-xs text-[#FDE68A]/75">{T.media_restoring}</p>}
+            {!mediaDraftBelongsToView && (
+              <p className="mb-3 rounded-lg border border-[#D4AF37]/20 bg-[#D4AF37]/5 p-2 text-xs text-[#FDE68A]/70">
+                {T.media_draft_target_error}
+              </p>
+            )}
+            {!mediaDraftStorageAvailable && (
+              <p className="mb-3 rounded-lg border border-rose-400/25 bg-rose-500/5 p-2 text-xs text-rose-200">
+                {mediaUploadError || T.media_storage_error}
+              </p>
+            )}
+
+            <div className="mb-4">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <p className="text-[11px] text-[#FAF6EE]/70">
+                  {T.media_add_photo} · {displayedMediaPhotos.length}/5
+                </p>
+                <label className="cursor-pointer rounded-lg border border-[#D4AF37]/35 bg-[#08090D] px-3 py-1.5 text-[10px] font-semibold text-[#FDE68A] transition hover:border-[#D4AF37]">
+                  {T.media_add_photo}
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    multiple
+                    disabled={
+                      !mediaDraftReady ||
+                      !mediaDraftStorageAvailable ||
+                      mediaUploadBusy ||
+                      mediaStagingBusy ||
+                      displayedMediaPhotos.length >= 5
+                    }
+                    onChange={async (event) => {
+                      const files = Array.from(event.target.files || []);
+                      event.target.value = '';
+                      for (const file of files) {
+                        await handleStagePhoto(file);
+                      }
+                    }}
+                    className="sr-only"
+                  />
+                </label>
+              </div>
+              {displayedMediaPhotos.length > 0 && (
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {displayedMediaPhotos.map((photo, index) => {
+                    const canMoveLeft =
+                      index > 0 && displayedMediaPhotos[index - 1].source === photo.source && !mediaUploadBusy;
+                    const canMoveRight =
+                      index < displayedMediaPhotos.length - 1 &&
+                      displayedMediaPhotos[index + 1].source === photo.source &&
+                      !mediaUploadBusy;
+                    return (
+                      <div
+                        key={photo.mediaKey}
+                        className="overflow-hidden rounded-xl border border-[#D4AF37]/25 bg-[#07080B]"
+                      >
+                        <div className="aspect-[4/3] overflow-hidden">
+                          <MediaPhotoPreview file={photo.file} url={photo.url} alt={photo.caption || ''} />
+                        </div>
+                        <div className="space-y-2 p-2">
+                          <input
+                            type="text"
+                            maxLength={120}
+                            defaultValue={photo.caption || ''}
+                            placeholder={T.media_caption}
+                            aria-label={T.media_caption}
+                            disabled={mediaUploadBusy}
+                            onBlur={(event) => saveMediaCaption(photo, event.target.value)}
+                            className="w-full rounded-md border border-[#D4AF37]/20 bg-[#050507] px-2 py-1.5 text-xs text-[#FAF6EE] outline-none placeholder:text-[#FAF6EE]/35 focus:border-[#D4AF37]/60"
+                          />
+                          <div className="flex items-center justify-between gap-1">
+                            <div className="flex gap-1">
+                              <button
+                                type="button"
+                                disabled={!canMoveLeft}
+                                title={T.media_move_left}
+                                aria-label={T.media_move_left}
+                                onClick={() => moveMediaPhoto(index, -1)}
+                                className="rounded-md border border-[#D4AF37]/20 px-2 py-1 text-[10px] text-[#FDE68A] disabled:opacity-30"
+                              >
+                                ←
+                              </button>
+                              <button
+                                type="button"
+                                disabled={!canMoveRight}
+                                title={T.media_move_right}
+                                aria-label={T.media_move_right}
+                                onClick={() => moveMediaPhoto(index, 1)}
+                                className="rounded-md border border-[#D4AF37]/20 px-2 py-1 text-[10px] text-[#FDE68A] disabled:opacity-30"
+                              >
+                                →
+                              </button>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={mediaUploadBusy}
+                              onClick={() => removeMediaPhoto(photo)}
+                              className="rounded-md px-2 py-1 text-[10px] text-rose-200/75 hover:text-rose-100 disabled:opacity-40"
+                            >
+                              {T.media_remove}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-xl border border-[#D4AF37]/20 bg-[#07080B] p-3">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <p className="text-[11px] text-[#FAF6EE]/70">{T.media_film_title} · 1:00 max</p>
+                {!visibleVideo && (
+                  <label className="cursor-pointer rounded-lg border border-[#D4AF37]/35 px-3 py-1.5 text-[10px] font-semibold text-[#FDE68A] hover:border-[#D4AF37]">
+                    {T.media_add_video}
+                    <input
+                      type="file"
+                      accept="video/mp4,video/webm,video/quicktime,.mov"
+                      disabled={!mediaDraftStorageAvailable || mediaUploadBusy || mediaStagingBusy}
+                      onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        event.target.value = '';
+                        handleStageVideo(file);
+                      }}
+                      className="sr-only"
+                    />
+                  </label>
+                )}
+              </div>
+              {visibleVideo && (
+                <div className="flex items-center gap-3">
+                  <div className="relative h-16 w-24 shrink-0 overflow-hidden rounded-lg border border-[#D4AF37]/30 bg-[#050507]">
+                    <MediaVideoPreview file={visibleVideo.file} url={visibleVideo.url} />
+                    <span className="absolute bottom-1 right-1 rounded bg-black/75 px-1.5 py-0.5 text-[9px] text-[#FDE68A]">
+                      {formatVideoDuration(visibleVideo.duration)}
+                    </span>
+                  </div>
+                  <div className="min-w-0 flex-1 text-[10px] text-[#FAF6EE]/55">
+                    <p className="truncate">{visibleVideo.file?.name || T.media_film_title}</p>
+                    <p>{formatVideoDuration(visibleVideo.duration)} / 1:00</p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={mediaUploadBusy}
+                    onClick={() => {
+                      if (visibleVideo.saved) deleteSavedVideo();
+                      else {
+                        updateMediaDraft((draft) => ({ ...draft, video: null })).catch((error) =>
+                          setMediaUploadError(error.message || 'Could not remove the staged video.')
+                        );
+                      }
+                    }}
+                    className="rounded-md px-2 py-1 text-[10px] text-rose-200/75 hover:text-rose-100 disabled:opacity-40"
+                  >
+                    {T.media_remove}
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {(mediaUploadBusy || mediaUploadStatus) && (
+              <div className="mt-3 rounded-lg border border-[#D4AF37]/20 bg-[#050507]/70 p-2.5">
+                <p className="text-[11px] text-[#FDE68A]">{mediaUploadStatus}</p>
+                {mediaUploadBusy && mediaUploadIsVideo && (
+                  <progress value={mediaUploadPercent} max="100" className="mt-2 h-1.5 w-full accent-[#D4AF37]" />
+                )}
+              </div>
+            )}
+            {mediaUploadError && (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-400/25 bg-rose-500/5 p-2.5">
+                <p className="text-[11px] text-rose-200">{mediaUploadError}</p>
+                {settledData?.token === mediaUploadTargetToken &&
+                  (mediaDraft.photos.length > 0 || mediaDraft.video) && (
+                    <button
+                      type="button"
+                      disabled={mediaUploadBusy}
+                      onClick={() => uploadStagedMedia(settledData.token)}
+                      className="rounded-lg border border-[#D4AF37]/35 px-3 py-1.5 text-[10px] font-semibold text-[#FDE68A] disabled:opacity-50"
+                    >
+                      {T.media_retry}
+                    </button>
+                  )}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    );
   };
 
   const submitReply = async (index, label) => {
@@ -3041,13 +4143,6 @@ const stripAndCompressImage = (file) =>
             {verifiedTribute.star_alignment || 'Lyra • Vega Zenith'}
           </p>
 
-          {verifiedTribute.photo_url && (
-            <img
-              src={verifiedTribute.photo_url}
-              alt=""
-              className="mx-auto mb-4 w-40 h-40 sm:w-56 sm:h-56 object-cover rounded-2xl border border-[#D4AF37]/50"
-            />
-          )}
           <h1 className="text-2xl sm:text-5xl font-serif text-[#FAF6EE] mb-2 [text-shadow:0_2px_14px_rgba(0,0,0,0.98)]">
             {softGreeting(activeLang, verifiedTribute.occasion, verifiedTribute.secondary_occasion) || greetingFor(verifiedTribute.occasion, activeLang)}, {verifiedTribute.recipient_name}
           </h1>
@@ -3095,6 +4190,29 @@ const stripAndCompressImage = (file) =>
           <p className="text-base sm:text-lg font-serif text-[#FAF6EE] [text-shadow:0_2px_12px_rgba(0,0,0,0.98)]">
             Devotedly yours, <span className="text-[#FDE68A] font-semibold">{verifiedTribute.sender_name}</span>
           </p>
+
+          {(verifiedTribute.photos?.length || verifiedTribute.photo_url || verifiedTribute.video_url) && (
+            <div className="mt-7">
+              <VelvetMemoryGallery
+                photos={
+                  Array.isArray(verifiedTribute.photos) && verifiedTribute.photos.length > 0
+                    ? verifiedTribute.photos
+                    : verifiedTribute.photo_url
+                      ? [{ url: verifiedTribute.photo_url, caption: '' }]
+                      : []
+                }
+                translations={makeT(activeLang)}
+              />
+              <PrivateFilmCard
+                url={verifiedTribute.video_url}
+                duration={verifiedTribute.video_duration}
+                translations={makeT(activeLang)}
+                onPlay={pauseSymphonyForFilm}
+                onPause={resumeSymphonyAfterFilm}
+                onEnded={resumeSymphonyAfterFilm}
+              />
+            </div>
+          )}
 
           {revealCfg.cta && (
             <div className="mb-6 max-w-md mx-auto">
@@ -3738,6 +4856,8 @@ const stripAndCompressImage = (file) =>
               />
             </div>
 
+            {!settledData && renderMediaManager()}
+
             <div className="rounded-2xl border border-[#D4AF37]/30 bg-[#0C0D12] p-4 sm:p-6">
               <div className="flex items-center justify-between mb-3">
                 <span className="text-[11px] tracking-[0.22em] text-[#D4AF37] uppercase font-semibold">
@@ -3853,7 +4973,7 @@ const stripAndCompressImage = (file) =>
 
               <button
                 type="button"
-                disabled={processingPayment || processingLiveTest}
+                disabled={processingPayment || processingLiveTest || mediaStagingBusy}
                 onClick={() => handleCashfreeCheckout(false)}
                 className="w-full py-3.5 px-5 rounded-xl bg-gradient-to-r from-[#FDE68A] via-[#D4AF37] to-[#B8860B] text-[#050507] font-bold text-sm tracking-wide flex items-center justify-center gap-2 shadow-[0_0_30px_rgba(212,175,55,0.3)] hover:brightness-105 transition cursor-pointer disabled:opacity-60 touch-manipulation"
               >
@@ -3872,7 +4992,7 @@ const stripAndCompressImage = (file) =>
 
               <button
                 type="button"
-                disabled={processingPayment || processingLiveTest}
+                disabled={processingPayment || processingLiveTest || mediaStagingBusy}
                 onClick={() => handleCashfreeCheckout(true)}
                 className="w-full mt-2.5 py-2.5 px-4 rounded-xl border border-sky-400/45 bg-sky-500/10 text-sky-200 font-semibold text-xs flex items-center justify-center gap-2 hover:bg-sky-500/20 transition cursor-pointer disabled:opacity-60 touch-manipulation"
               >
@@ -4451,24 +5571,7 @@ const stripAndCompressImage = (file) =>
               </a>
             </div>
 
-                           <div className="mb-3 p-3 rounded-xl border border-[#D4AF37]/25 bg-[#07080B] text-left">
-                  <p className="text-[11px] text-[#FAF6EE]/75 mb-2">
-                    Add a photo (optional). JPG, PNG or WEBP, up to 5 MB.
-                  </p>
-                  {settledData.photo_url ? (
-                    <p className="text-xs text-emerald-300">Photo attached.</p>
-                  ) : (
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      disabled={photoBusy}
-                      onChange={(e) => handleAddPhoto(e.target.files?.[0])}
-                      className="block w-full text-xs text-[#FAF6EE]/80 file:mr-3 file:px-3 file:py-1.5 file:rounded-lg file:border-0 file:bg-[#D4AF37] file:text-[#050507] file:font-semibold cursor-pointer disabled:opacity-60"
-                    />
-                  )}
-                  {photoBusy && <p className="text-xs text-[#FDE68A] mt-2">Uploading photo...</p>}
-                  {photoMsg && <p className="text-xs text-[#FDE68A] mt-2">{photoMsg}</p>}
-                </div>
+            <div className="mb-3">{renderMediaManager()}</div>
 
                 <div className="mb-3 p-3 rounded-xl border border-[#D4AF37]/25 bg-[#07080B] text-left">
                   <p className="text-[11px] text-[#FAF6EE]/75 mb-2">Add a voice note (optional, up to 20 seconds).</p>

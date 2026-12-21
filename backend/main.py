@@ -3,6 +3,9 @@ import json
 import uuid
 import hmac
 import hashlib
+import base64
+import logging
+import math
 import sqlite3
 import contextlib
 try:
@@ -12,6 +15,7 @@ except ImportError:
     psycopg2 = None
 import urllib.request
 import urllib.error
+from urllib.parse import quote, urlencode
 import random
 import re
 from datetime import datetime, timezone
@@ -53,6 +57,7 @@ else:
     DB_PATH = os.path.join(os.path.dirname(__file__), "etoile_vault.db")
 
 app = FastAPI(title="Étoile Privée Secure Vault")
+LOGGER = logging.getLogger(__name__)
 
 ALLOWED_ORIGINS = [
     "https://www.etoileprivee.in",
@@ -156,6 +161,16 @@ CREATE TABLE IF NOT EXISTS tributes (
     created_at TEXT NOT NULL,
     verified_at TEXT,
     owner_hash TEXT,
+    occasion TEXT NOT NULL DEFAULT 'christmas',
+    locale TEXT NOT NULL DEFAULT 'en',
+    unlock_at TEXT,
+    photo_url TEXT,
+    audio_url TEXT,
+    secondary_occasion TEXT,
+    photos_json TEXT,
+    video_url TEXT,
+    video_public_id TEXT,
+    video_duration REAL,
     pre_reveal_mode TEXT NOT NULL DEFAULT 'none',
     pre_reveal_responses TEXT,
     pre_reveal_status TEXT NOT NULL DEFAULT 'not_opened',
@@ -201,6 +216,10 @@ def init_db():
             db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS photo_url TEXT")
             db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS audio_url TEXT")
             db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS secondary_occasion TEXT")
+            db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS photos_json TEXT")
+            db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS video_url TEXT")
+            db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS video_public_id TEXT")
+            db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS video_duration REAL")
             db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS pre_reveal_mode TEXT NOT NULL DEFAULT 'none'")
             db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS pre_reveal_responses TEXT")
             db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS pre_reveal_status TEXT NOT NULL DEFAULT 'not_opened'")
@@ -238,6 +257,16 @@ def init_db():
             "created_at",
             "verified_at",
             "owner_hash",
+            "occasion",
+            "locale",
+            "unlock_at",
+            "photo_url",
+            "audio_url",
+            "secondary_occasion",
+            "photos_json",
+            "video_url",
+            "video_public_id",
+            "video_duration",
             "pre_reveal_mode",
             "pre_reveal_responses",
             "pre_reveal_status",
@@ -284,6 +313,10 @@ def init_db():
             ("photo_url", "TEXT"),
             ("audio_url", "TEXT"),
             ("secondary_occasion", "TEXT"),
+            ("photos_json", "TEXT"),
+            ("video_url", "TEXT"),
+            ("video_public_id", "TEXT"),
+            ("video_duration", "REAL"),
             ("pre_reveal_mode", "TEXT NOT NULL DEFAULT 'none'"),
             ("pre_reveal_responses", "TEXT"),
             ("pre_reveal_status", "TEXT NOT NULL DEFAULT 'not_opened'"),
@@ -342,6 +375,59 @@ class PreRevealResponsesRequest(BaseModel):
     answers: list[PreRevealAnswer] = Field(default_factory=list, max_length=10)
     mood: Optional[str] = Field(default=None, max_length=120)
     status: Optional[Literal["opened", "in_progress", "completed", "skipped_all"]] = None
+
+
+class MediaKeyRequest(BaseModel):
+    key: str = Field(..., min_length=16, max_length=120)
+
+
+class PhotoUploadRequest(MediaKeyRequest):
+    public_id: str = Field(..., min_length=20, max_length=180)
+    caption: str = Field(default="", max_length=120)
+
+
+class PhotoItemUpdate(BaseModel):
+    public_id: Optional[str] = Field(default=None, max_length=180)
+    url: Optional[str] = Field(default=None, max_length=800)
+    caption: str = Field(default="", max_length=120)
+
+
+class PhotoListUpdate(MediaKeyRequest):
+    photos: list[PhotoItemUpdate] = Field(..., max_length=5)
+
+
+class PhotoDeleteRequest(MediaKeyRequest):
+    public_id: Optional[str] = Field(default=None, max_length=180)
+    legacy: bool = False
+
+
+class VideoUploadRequest(MediaKeyRequest):
+    public_id: str = Field(..., min_length=20, max_length=180)
+
+
+def _parse_photos_json(value, legacy_photo_url=None):
+    parsed = None
+    if value:
+        try:
+            parsed = json.loads(value)
+        except (TypeError, json.JSONDecodeError) as exc:
+            LOGGER.warning("Invalid stored photos JSON: %s", exc)
+
+    photos = []
+    if isinstance(parsed, list):
+        for item in parsed[:5]:
+            if not isinstance(item, dict) or not isinstance(item.get("url"), str):
+                continue
+            photos.append(
+                {
+                    "url": item["url"],
+                    "public_id": item.get("public_id") if isinstance(item.get("public_id"), str) else None,
+                    "caption": item.get("caption") if isinstance(item.get("caption"), str) else "",
+                }
+            )
+    if not photos and legacy_photo_url:
+        return [{"url": legacy_photo_url, "caption": ""}]
+    return photos
 
 
 def _ist_today() -> str:
@@ -818,6 +904,9 @@ def get_verified_tribute(token: str):
             "pre_reveal_status": row["pre_reveal_status"] or "not_opened",
             "pre_reveal_opened_at": row["pre_reveal_opened_at"],
             "pre_reveal_updated_at": row["pre_reveal_updated_at"],
+            "photos": [],
+            "video_url": None,
+            "video_duration": None,
             "amount_usd": row["amount_usd"],
             "show_amount": False,
             "is_live_test": (row["amount_subunits"] == 100 and row["currency"] == "INR"),
@@ -842,6 +931,9 @@ def get_verified_tribute(token: str):
         "symphony_id": row["symphony_id"] or "celesta",
         "memory_note": row["memory_note"],
         "photo_url": row["photo_url"] or None,
+        "photos": _parse_photos_json(row["photos_json"], row["photo_url"]),
+        "video_url": row["video_url"] or None,
+        "video_duration": row["video_duration"],
         "audio_url": row["audio_url"] or None,
         "reply": _get_reply(row["token"]),
         "message": row["message"],
@@ -1970,6 +2062,7 @@ def list_owner_tributes(key: str):
         "SELECT token, serial_id, recipient_name, sender_name, relationship, nickname, "
         "dedication_date, star_alignment, symphony_id, memory_note, message, "
         "amount_usd, amount_subunits, currency, show_amount, verified_at, occasion, photo_url, audio_url, unlock_at, secondary_occasion, "
+        "photos_json, video_url, video_public_id, video_duration, "
         "pre_reveal_mode, pre_reveal_responses, pre_reveal_status, pre_reveal_opened_at, pre_reveal_updated_at "
         "FROM tributes WHERE owner_hash = ? AND status = 'VERIFIED' "
         "ORDER BY verified_at DESC LIMIT 50"
@@ -1990,6 +2083,9 @@ def list_owner_tributes(key: str):
         d["pre_reveal_mode"] = d.get("pre_reveal_mode") or "none"
         d["pre_reveal_responses"] = _parse_pre_reveal_responses(d.get("pre_reveal_responses"))
         d["pre_reveal_status"] = d.get("pre_reveal_status") or "not_opened"
+        d["photos"] = _parse_photos_json(d.get("photos_json"), d.get("photo_url"))
+        d.pop("photos_json", None)
+        d.pop("video_public_id", None)
         d.pop("amount_subunits", None)
         d.pop("currency", None)
         items.append(d)
@@ -2144,6 +2240,146 @@ def _load_owned_verified(token: str, key: str):
         raise HTTPException(status_code=403, detail="Only the sender can add a photo.")
 
 
+def _cloudinary_config():
+    cloud = os.getenv("CLOUDINARY_CLOUD_NAME", "").strip()
+    api_key = os.getenv("CLOUDINARY_API_KEY", "").strip()
+    api_secret = os.getenv("CLOUDINARY_API_SECRET", "").strip()
+    if not (cloud and api_key and api_secret):
+        raise HTTPException(status_code=503, detail="Cloudinary uploads are not configured.")
+    return cloud, api_key, api_secret
+
+
+def _cloudinary_signature(params, api_secret):
+    signed = "&".join(f"{key}={params[key]}" for key in sorted(params))
+    return hashlib.sha1(f"{signed}{api_secret}".encode("utf-8")).hexdigest()
+
+
+def _cloudinary_public_id_candidates(public_id):
+    if public_id.startswith("etoile/"):
+        return [public_id]
+    return [public_id, f"etoile/{public_id}"]
+
+
+def _cloudinary_resource(public_id, resource_type):
+    cloud, api_key, api_secret = _cloudinary_config()
+    credentials = base64.b64encode(f"{api_key}:{api_secret}".encode("utf-8")).decode("ascii")
+    for candidate in _cloudinary_public_id_candidates(public_id):
+        url = (
+            f"https://api.cloudinary.com/v1_1/{quote(cloud, safe='')}/resources/"
+            f"{resource_type}/upload/{quote(candidate, safe='')}"
+        )
+        request = urllib.request.Request(url, headers={"Authorization": f"Basic {credentials}"})
+        try:
+            with urllib.request.urlopen(request, timeout=15) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                continue
+            LOGGER.warning("Cloudinary metadata lookup failed with HTTP %s.", exc.code)
+            raise HTTPException(status_code=502, detail="Cloudinary could not verify the uploaded media.")
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+            LOGGER.warning("Cloudinary metadata lookup failed: %s", exc)
+            raise HTTPException(status_code=502, detail="Cloudinary could not verify the uploaded media.")
+    return None
+
+
+def _cloudinary_destroy(public_id, resource_type):
+    cloud, api_key, api_secret = _cloudinary_config()
+    import time
+
+    for candidate in _cloudinary_public_id_candidates(public_id):
+        params = {"public_id": candidate, "timestamp": int(time.time())}
+        params["signature"] = _cloudinary_signature(params, api_secret)
+        params["api_key"] = api_key
+        request = urllib.request.Request(
+            f"https://api.cloudinary.com/v1_1/{quote(cloud, safe='')}/{resource_type}/destroy",
+            data=urlencode(params).encode("utf-8"),
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+            method="POST",
+        )
+        with urllib.request.urlopen(request, timeout=15) as response:
+            result = json.loads(response.read().decode("utf-8"))
+        if result.get("result") == "not found":
+            continue
+        if result.get("result") != "ok":
+            raise RuntimeError(f"Cloudinary destroy returned {result.get('result')!r}.")
+        return
+    raise RuntimeError("Cloudinary could not find the asset to destroy.")
+
+
+def _best_effort_cloudinary_destroy(public_id, resource_type):
+    try:
+        _cloudinary_destroy(public_id, resource_type)
+    except Exception as exc:
+        LOGGER.warning("Could not remove Cloudinary %s asset %s: %s", resource_type, public_id, exc)
+
+
+def _locked_owned_media_row(conn, token, key):
+    sql = """
+        SELECT token, status, owner_hash, photo_url, photos_json,
+               video_url, video_public_id, video_duration
+        FROM tributes WHERE token = ?
+    """
+    if USE_POSTGRES:
+        row = db_fetchone(conn, sql.rstrip() + " FOR UPDATE", (token,))
+    else:
+        conn.execute("BEGIN IMMEDIATE")
+        row = db_fetchone(conn, sql, (token,))
+    if not row or row["status"] != "VERIFIED":
+        raise HTTPException(status_code=404, detail="Tribute not found.")
+    if not hmac.compare_digest(row["owner_hash"] or "", _owner_hash(key)):
+        raise HTTPException(status_code=403, detail="Only the sender can manage tribute media.")
+    return row
+
+
+def _media_sign_response(public_id, resource_type, allowed_formats):
+    cloud, api_key, api_secret = _cloudinary_config()
+    import time
+
+    moderation = os.getenv("CLOUDINARY_MODERATION", "").strip() or None
+    params = {
+        "folder": "etoile",
+        "overwrite": "false",
+        "public_id": public_id,
+        "timestamp": int(time.time()),
+        "allowed_formats": allowed_formats,
+    }
+    if moderation:
+        params["moderation"] = moderation
+    return {
+        "cloud_name": cloud,
+        "api_key": api_key,
+        "timestamp": params["timestamp"],
+        "signature": _cloudinary_signature(params, api_secret),
+        "folder": params["folder"],
+        "public_id": public_id,
+        "overwrite": "false",
+        "allowed_formats": allowed_formats,
+        "moderation": moderation,
+    }
+
+
+def _validated_cloudinary_asset(public_id, resource_type, allowed_formats, max_bytes):
+    asset = _cloudinary_resource(public_id, resource_type)
+    if not asset or asset.get("public_id") not in _cloudinary_public_id_candidates(public_id):
+        raise HTTPException(status_code=400, detail="The uploaded media could not be verified.")
+    asset_format = str(asset.get("format") or "").lower()
+    if asset_format not in allowed_formats:
+        _best_effort_cloudinary_destroy(public_id, resource_type)
+        raise HTTPException(status_code=400, detail="This media format is not supported.")
+    try:
+        asset_bytes = int(asset.get("bytes"))
+    except (TypeError, ValueError):
+        _best_effort_cloudinary_destroy(public_id, resource_type)
+        raise HTTPException(status_code=400, detail="The uploaded media size could not be verified.")
+    if asset_bytes < 0 or asset_bytes > max_bytes:
+        _best_effort_cloudinary_destroy(public_id, resource_type)
+        if resource_type == "video":
+            raise HTTPException(status_code=400, detail="Video must be 50 MB or smaller.")
+        raise HTTPException(status_code=400, detail="Each photo must be 5 MB or smaller.")
+    return asset
+
+
 @app.post("/api/tributes/{token}/photo-sign")
 def photo_sign(token: str, payload: PhotoSignRequest):
     import time
@@ -2237,6 +2473,200 @@ def audio_save(token: str, payload: PhotoSaveRequest):
 
     with db_session() as conn:
         db_execute(conn, "UPDATE tributes SET audio_url = ? WHERE token = ?", (payload.url, token))
+    return {"ok": True}
+
+
+@app.post("/api/tributes/{token}/photos/sign")
+def photos_sign(token: str, payload: MediaKeyRequest):
+    _load_owned_verified(token, payload.key)
+    return _media_sign_response(f"{token}_photo_{uuid.uuid4().hex}", "image", "jpg,png,webp")
+
+
+@app.post("/api/tributes/{token}/photos")
+def add_tribute_photo(token: str, payload: PhotoUploadRequest):
+    _load_owned_verified(token, payload.key)
+    if not payload.public_id.startswith(f"{token}_photo_"):
+        raise HTTPException(status_code=400, detail="Invalid photo asset identifier.")
+    asset = _validated_cloudinary_asset(
+        payload.public_id, "image", {"jpg", "jpeg", "png", "webp"}, 5 * 1024 * 1024
+    )
+    cloud = os.getenv("CLOUDINARY_CLOUD_NAME", "").strip()
+    secure_url = asset.get("secure_url") or ""
+    expected_prefix = f"https://res.cloudinary.com/{cloud}/image/upload/"
+    if not cloud or not secure_url.startswith(expected_prefix):
+        _best_effort_cloudinary_destroy(payload.public_id, "image")
+        raise HTTPException(status_code=400, detail="Cloudinary returned an invalid photo URL.")
+    photo = {
+        "url": secure_url.replace(
+            "/image/upload/", "/image/upload/f_auto,q_auto,w_1600,c_limit/", 1
+        ),
+        "public_id": asset["public_id"],
+        "caption": payload.caption.strip(),
+    }
+
+    at_capacity = False
+    with db_session() as conn:
+        row = _locked_owned_media_row(conn, token, payload.key)
+        photos = _parse_photos_json(row["photos_json"], row["photo_url"])
+        if any(item.get("public_id") == asset["public_id"] for item in photos):
+            return {"ok": True, "photos": photos}
+        if len(photos) >= 5:
+            at_capacity = True
+        else:
+            photos.append(photo)
+            db_execute(
+                conn,
+                "UPDATE tributes SET photos_json = ? WHERE token = ?",
+                (json.dumps(photos, ensure_ascii=False, separators=(",", ":")), token),
+            )
+    if at_capacity:
+        _best_effort_cloudinary_destroy(payload.public_id, "image")
+        raise HTTPException(status_code=400, detail="A tribute can have no more than 5 photos.")
+    return {"ok": True, "photos": photos}
+
+
+@app.patch("/api/tributes/{token}/photos")
+def update_tribute_photos(token: str, payload: PhotoListUpdate):
+    with db_session() as conn:
+        row = _locked_owned_media_row(conn, token, payload.key)
+        current = _parse_photos_json(row["photos_json"], row["photo_url"])
+        current_by_key = {
+            f"id:{item['public_id']}" if item.get("public_id") else f"legacy:{item['url']}": item
+            for item in current
+        }
+        updated = []
+        seen = set()
+        for item in payload.photos:
+            item_key = (
+                f"id:{item.public_id}"
+                if item.public_id
+                else f"legacy:{item.url}" if item.url else ""
+            )
+            if not item_key or item_key in seen or item_key not in current_by_key:
+                raise HTTPException(status_code=400, detail="Photo order can only include this tribute's existing photos.")
+            seen.add(item_key)
+            saved = current_by_key[item_key]
+            updated.append(
+                {
+                    "url": saved["url"],
+                    "public_id": saved.get("public_id"),
+                    "caption": item.caption.strip(),
+                }
+            )
+        if len(updated) != len(current):
+            raise HTTPException(status_code=400, detail="Use the photo delete endpoint to remove a photo.")
+        db_execute(
+            conn,
+            "UPDATE tributes SET photos_json = ? WHERE token = ?",
+            (json.dumps(updated, ensure_ascii=False, separators=(",", ":")), token),
+        )
+    return {"ok": True, "photos": updated}
+
+
+@app.post("/api/tributes/{token}/photos/delete")
+def delete_tribute_photo(token: str, payload: PhotoDeleteRequest):
+    if not payload.legacy and not payload.public_id:
+        raise HTTPException(status_code=400, detail="A photo identifier is required.")
+    cloudinary_public_id = None
+    with db_session() as conn:
+        row = _locked_owned_media_row(conn, token, payload.key)
+        photos = _parse_photos_json(row["photos_json"], row["photo_url"])
+        photo = next(
+            (
+                item for item in photos
+                if (not item.get("public_id") if payload.legacy else item.get("public_id") == payload.public_id)
+            ),
+            None,
+        )
+        if not photo:
+            raise HTTPException(status_code=404, detail="Photo not found.")
+        remaining = [item for item in photos if item is not photo]
+        cloudinary_public_id = photo.get("public_id")
+        is_legacy_photo = not cloudinary_public_id
+        if is_legacy_photo:
+            cloud = os.getenv("CLOUDINARY_CLOUD_NAME", "").strip()
+            legacy_url = photo.get("url") or ""
+            if cloud and legacy_url.startswith(f"https://res.cloudinary.com/{cloud}/image/upload/") and (
+                f"/etoile/{token}." in legacy_url
+            ):
+                cloudinary_public_id = token
+        db_execute(
+            conn,
+            "UPDATE tributes SET photos_json = ?, photo_url = ? WHERE token = ?",
+            (
+                json.dumps(remaining, ensure_ascii=False, separators=(",", ":")) if remaining else None,
+                None if is_legacy_photo else row["photo_url"],
+                token,
+            ),
+        )
+    if cloudinary_public_id:
+        _best_effort_cloudinary_destroy(cloudinary_public_id, "image")
+    return {"ok": True, "photos": remaining}
+
+
+@app.post("/api/tributes/{token}/video/sign")
+def video_sign(token: str, payload: MediaKeyRequest):
+    _load_owned_verified(token, payload.key)
+    return _media_sign_response(f"{token}_film_{uuid.uuid4().hex}", "video", "mp4,webm,mov")
+
+
+@app.post("/api/tributes/{token}/video")
+def save_tribute_video(token: str, payload: VideoUploadRequest):
+    _load_owned_verified(token, payload.key)
+    if not payload.public_id.startswith(f"{token}_film_"):
+        raise HTTPException(status_code=400, detail="Invalid video asset identifier.")
+    asset = _validated_cloudinary_asset(
+        payload.public_id, "video", {"mp4", "webm", "mov"}, 50 * 1024 * 1024
+    )
+    duration = asset.get("duration")
+    if (
+        isinstance(duration, bool)
+        or not isinstance(duration, (int, float))
+        or not math.isfinite(duration)
+        or duration < 0
+    ):
+        _best_effort_cloudinary_destroy(payload.public_id, "video")
+        raise HTTPException(status_code=400, detail="The video duration could not be verified.")
+    if duration > 60.5:
+        _best_effort_cloudinary_destroy(payload.public_id, "video")
+        raise HTTPException(status_code=400, detail="Video must be 60 seconds or shorter.")
+    cloud = os.getenv("CLOUDINARY_CLOUD_NAME", "").strip()
+    secure_url = asset.get("secure_url") or ""
+    if not cloud or not secure_url.startswith(f"https://res.cloudinary.com/{cloud}/video/upload/"):
+        _best_effort_cloudinary_destroy(payload.public_id, "video")
+        raise HTTPException(status_code=400, detail="Cloudinary returned an invalid video URL.")
+
+    old_public_id = None
+    with db_session() as conn:
+        row = _locked_owned_media_row(conn, token, payload.key)
+        old_public_id = row["video_public_id"]
+        db_execute(
+            conn,
+            "UPDATE tributes SET video_url = ?, video_public_id = ?, video_duration = ? WHERE token = ?",
+            (secure_url, asset["public_id"], float(duration), token),
+        )
+    if old_public_id and old_public_id != asset["public_id"]:
+        _best_effort_cloudinary_destroy(old_public_id, "video")
+    return {
+        "ok": True,
+        "video_url": secure_url,
+        "video_public_id": asset["public_id"],
+        "video_duration": float(duration),
+    }
+
+
+@app.delete("/api/tributes/{token}/video")
+def delete_tribute_video(token: str, payload: MediaKeyRequest):
+    with db_session() as conn:
+        row = _locked_owned_media_row(conn, token, payload.key)
+        public_id = row["video_public_id"]
+        db_execute(
+            conn,
+            "UPDATE tributes SET video_url = NULL, video_public_id = NULL, video_duration = NULL WHERE token = ?",
+            (token,),
+        )
+    if public_id:
+        _best_effort_cloudinary_destroy(public_id, "video")
     return {"ok": True}
 
 
