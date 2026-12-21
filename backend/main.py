@@ -30,7 +30,11 @@ import random
 import re
 from compose_pool import POOL as COMPOSE_POOL, COMBO_POOL
 from cloudinary_signing import cloudinary_signature
-from cloudinary_public_ids import normalize_cloudinary_public_id
+from cloudinary_media import (
+    cloudinary_resource_query,
+    get_cloudinary_video_duration,
+    normalize_cloudinary_public_id,
+)
 
 load_dotenv()
 
@@ -2351,11 +2355,14 @@ def _cloudinary_public_id_candidates(public_id):
 def _cloudinary_resource(public_id, resource_type):
     cloud, api_key, api_secret = _cloudinary_config()
     credentials = base64.b64encode(f"{api_key}:{api_secret}".encode("utf-8")).decode("ascii")
+    metadata_query = urlencode(cloudinary_resource_query(resource_type))
     for candidate in _cloudinary_public_id_candidates(public_id):
         url = (
             f"https://api.cloudinary.com/v1_1/{quote(cloud, safe='')}/resources/"
             f"{resource_type}/upload/{quote(candidate, safe='')}"
         )
+        if metadata_query:
+            url = f"{url}?{metadata_query}"
         request = urllib.request.Request(url, headers={"Authorization": f"Basic {credentials}"})
         try:
             with urllib.request.urlopen(request, timeout=15) as response:
@@ -2691,7 +2698,7 @@ def save_tribute_video(token: str, payload: VideoUploadRequest):
     asset = _validated_cloudinary_asset(
         payload.public_id, "video", {"mp4", "webm", "mov"}, 50 * 1024 * 1024
     )
-    duration = asset.get("duration")
+    duration = get_cloudinary_video_duration(asset)
     if (
         isinstance(duration, bool)
         or not isinstance(duration, (int, float))
