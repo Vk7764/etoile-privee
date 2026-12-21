@@ -1,6 +1,10 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import QRCode from 'qrcode';
-import { getPreRevealResumeState } from './preRevealProgress.js';
+import {
+  canPersistPreRevealResponses,
+  createPreRevealReplayState,
+  getPreRevealResumeState,
+} from './preRevealProgress.js';
 import {
   Crown,
   Sparkles,
@@ -1910,6 +1914,7 @@ export default function App() {
   const [preRevealMood, setPreRevealMood] = useState(null);
   const [preRevealDismissed, setPreRevealDismissed] = useState(false);
   const [preRevealHydratedToken, setPreRevealHydratedToken] = useState('');
+  const [isReplayMode, setIsReplayMode] = useState(false);
   const preRevealTimerRef = useRef(null);
   const preRevealOpenedForTokenRef = useRef('');
 
@@ -1983,8 +1988,7 @@ export default function App() {
       recipientPreRevealMode !== 'none' &&
       !isApologyCard(verifiedTribute.occasion, verifiedTribute.secondary_occasion) &&
       recipientPreRevealQuestions.length > 0 &&
-      !recipientPreRevealProgress.dismissed &&
-      !preRevealDismissed,
+      (isReplayMode || (!recipientPreRevealProgress.dismissed && !preRevealDismissed)),
   );
   const preRevealQuestions = getPreRevealQuestions(relationship, lang, preRevealMode);
   const preRevealUnavailable =
@@ -2003,6 +2007,7 @@ export default function App() {
       setPreRevealHydratedToken('');
       return;
     }
+    setIsReplayMode(false);
     setPreRevealResponses(recipientPreRevealProgress.answers);
     setPreRevealQuestionIndex(recipientPreRevealProgress.questionIndex);
     setPreRevealMood(recipientPreRevealProgress.mood);
@@ -2550,22 +2555,29 @@ export default function App() {
       clearTimeout(preRevealTimerRef.current);
       preRevealTimerRef.current = null;
     }
+    if (isReplayMode) {
+      setPreRevealResponses(recipientPreRevealProgress.answers);
+      setPreRevealQuestionIndex(recipientPreRevealProgress.questionIndex);
+      setPreRevealMood(recipientPreRevealProgress.mood);
+    }
     setPreRevealReaction('');
     setPreRevealAnswerLocked(false);
     setPreRevealMoodOpen(false);
     setPreRevealDismissed(true);
+    setIsReplayMode(false);
   };
 
   const persistRecipientPreRevealResponses = useCallback((answers, mood, status) => {
     const serial = verifiedTribute?.serial_id;
     const token = verifiedTribute?.token;
-    if (
-      !tributeToken ||
-      recipientViewMode !== 'recipient' ||
-      !serial ||
-      !token ||
-      recipientPreRevealMode === 'none'
-    ) {
+    if (!canPersistPreRevealResponses({
+      isReplayMode,
+      recipientViewMode,
+      tributeToken,
+      serial,
+      token,
+      preRevealMode: recipientPreRevealMode,
+    })) {
       return;
     }
 
@@ -2595,7 +2607,7 @@ export default function App() {
       .catch((error) => {
         console.warn('Pre-reveal response submission failed; continuing to the monument.', error);
       });
-  }, [recipientPreRevealMode, recipientViewMode, tributeToken, verifiedTribute]);
+  }, [isReplayMode, recipientPreRevealMode, recipientViewMode, tributeToken, verifiedTribute]);
 
   useEffect(() => {
     const serial = verifiedTribute?.serial_id;
@@ -2607,6 +2619,7 @@ export default function App() {
     if (
       !tributeToken ||
       recipientViewMode !== 'recipient' ||
+      isReplayMode ||
       !serial ||
       verifiedTribute?.locked ||
       recipientPreRevealMode === 'none' ||
@@ -2623,9 +2636,34 @@ export default function App() {
     recipientPreRevealQuestions.length,
     recipientPreRevealMode,
     recipientViewMode,
+    isReplayMode,
     tributeToken,
     verifiedTribute,
   ]);
+
+  const startRecipientPreRevealReplay = () => {
+    if (
+      !recipientPreRevealProgress.dismissed ||
+      recipientPreRevealMode === 'none' ||
+      recipientPreRevealQuestions.length === 0 ||
+      isApologyCard(verifiedTribute?.occasion, verifiedTribute?.secondary_occasion)
+    ) {
+      return;
+    }
+    if (preRevealTimerRef.current !== null) {
+      clearTimeout(preRevealTimerRef.current);
+      preRevealTimerRef.current = null;
+    }
+    const replay = createPreRevealReplayState();
+    setIsReplayMode(true);
+    setPreRevealQuestionIndex(replay.questionIndex);
+    setPreRevealReaction(replay.reaction);
+    setPreRevealAnswerLocked(replay.answerLocked);
+    setPreRevealResponses(replay.responses);
+    setPreRevealMoodOpen(replay.moodOpen);
+    setPreRevealMood(replay.mood);
+    setPreRevealDismissed(replay.dismissed);
+  };
 
   const skipAllRecipientPreReveal = () => {
     persistRecipientPreRevealResponses(preRevealResponses, preRevealMood, 'skipped_all');
@@ -4129,6 +4167,19 @@ const stripAndCompressImage = (file) =>
                 </span>
               </div>
             </button>
+
+            {recipientPreRevealMode !== 'none' &&
+              recipientPreRevealQuestions.length > 0 &&
+              !isApologyCard(verifiedTribute.occasion, verifiedTribute.secondary_occasion) &&
+              recipientPreRevealProgress.dismissed && (
+                <button
+                  type="button"
+                  onClick={startRecipientPreRevealReplay}
+                  className="mx-auto mb-3 inline-flex items-center rounded-full border border-[#D4AF37]/45 bg-[#D4AF37]/5 px-4 py-2 text-[11px] tracking-wide text-[#FDE68A] transition hover:border-[#D4AF37] hover:bg-[#D4AF37]/10"
+                >
+                  {recipientPreRevealT.pre_reveal_replay}
+                </button>
+              )}
 
             {verifiedTribute.secondary_occasion && (
               <p className="text-[11px] text-[#FDE68A]/80 mb-2 [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]">

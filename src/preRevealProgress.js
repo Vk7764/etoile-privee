@@ -20,3 +20,33 @@ export function getPreRevealResumeState(status, responseData, questionCount) {
     dismissed: TERMINAL_PRE_REVEAL_STATUSES.has(resolvedStatus),
   };
 }
+
+export function createPreRevealReplayState() {
+  return {
+    questionIndex: 0,
+    reaction: '',
+    answerLocked: false,
+    responses: [],
+    moodOpen: false,
+    mood: null,
+    dismissed: false,
+  };
+}
+
+export function canPersistPreRevealResponses({
+  isReplayMode,
+  recipientViewMode,
+  tributeToken,
+  serial,
+  token,
+  preRevealMode,
+}) {
+  return Boolean(
+    !isReplayMode &&
+      recipientViewMode === 'recipient' &&
+      tributeToken &&
+      serial &&
+      token &&
+      preRevealMode !== 'none',
+  );
+}
