@@ -11,6 +11,7 @@ import {
   isMediaDraftForDifferentTribute,
 } from '../src/mediaReadiness.js';
 import { makeT } from '../src/i18n.js';
+import { normalizeMessageQuotes } from '../src/displayText.js';
 
 test('uploads exactly the backend-signed Cloudinary parameters', () => {
   const form = new FormData();
@@ -111,4 +112,14 @@ test('old cross-tribute media can be discarded without blocking a new tribute dr
   assert.equal(isMediaDraftForDifferentTribute(discardedDraft, '', ''), false);
   assert.deepEqual(getMediaReadinessIssues(discardedDraft), []);
   assert.deepEqual(getStagedMediaCounts(discardedDraft), { photos: 0, video: 0, voice: 0 });
+});
+
+test('strips only unmatched outer message quotes and preserves balanced inner quotes', () => {
+  assert.equal(normalizeMessageQuotes('A sincere message."'), 'A sincere message.');
+  assert.equal(normalizeMessageQuotes('"A sincere message.'), 'A sincere message.');
+  assert.equal(normalizeMessageQuotes('She said "hello" to me.'), 'She said "hello" to me.');
+  assert.equal(normalizeMessageQuotes('A sincere “message.”'), 'A sincere “message.”');
+  assert.equal(normalizeMessageQuotes('A sincere “message.'), 'A sincere “message.');
+  assert.equal(normalizeMessageQuotes('“A sincere message.'), 'A sincere message.');
+  assert.equal(normalizeMessageQuotes('A sincere message.”'), 'A sincere message.');
 });

@@ -6,6 +6,7 @@ import {
   getPreRevealResumeState,
 } from './preRevealProgress.js';
 import { appendCloudinarySignedParams, getCloudinaryUploadError } from './cloudinaryUpload.js';
+import { normalizeMessageQuotes } from './displayText.js';
 import {
   createEmptyMediaDraft,
   getMediaReadinessIssues,
@@ -1738,12 +1739,12 @@ function VelvetMemoryGallery({ photos, translations }) {
           from { transform: scale(1.015); }
           to { transform: scale(1.075); }
         }
-        @keyframes velvet-memory-fade {
-          from { opacity: 0.35; }
-          to { opacity: 1; }
-        }
         .velvet-memory-photo {
-          animation: velvet-memory-zoom 16s ease-in-out infinite alternate, velvet-memory-fade 420ms ease-out;
+          animation: velvet-memory-zoom 16s ease-in-out infinite alternate;
+          opacity: 1;
+          filter: none;
+          mix-blend-mode: normal;
+          image-rendering: auto;
         }
         @media (prefers-reduced-motion: reduce) {
           .velvet-memory-photo { animation: none; }
@@ -1770,14 +1771,14 @@ function VelvetMemoryGallery({ photos, translations }) {
             }
             setLightboxOpen(true);
           }}
-          className="group relative block aspect-[4/3] w-full overflow-hidden rounded-xl bg-[#0A0B0F] sm:aspect-[16/10]"
+          className="group relative isolate block aspect-[4/3] w-full overflow-hidden rounded-xl bg-[#0A0B0F] sm:aspect-[16/10]"
           aria-label={translations.media_gallery_title}
         >
           <img
             key={photo?.url}
             src={photo?.url}
             alt={photo?.caption || translations.media_gallery_title}
-            className="velvet-memory-photo h-full w-full object-cover"
+            className="velvet-memory-photo block h-full w-full object-cover"
           />
           {photo?.caption && (
             <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/35 to-transparent px-5 pb-5 pt-12 text-center font-serif text-sm italic text-[#FAF6EE]">
@@ -2240,7 +2241,7 @@ export default function App() {
     star_alignment: starAlignment,
     symphony_id: symphonyId,
     memory_note: memoryNote,
-    message,
+    message: normalizeMessageQuotes(message),
     amount_usd: amountUsd,
     show_amount: showAmount,
     serial_id: 'LOCKED-UNPAID',
@@ -2292,6 +2293,7 @@ export default function App() {
     if (!Array.isArray(data.items)) return;
     const items = data.items.map((it) => ({
       ...it,
+      message: normalizeMessageQuotes(it.message),
       verified: true,
       share_url: `${origin}?tribute=${encodeURIComponent(it.token)}`,
     }));
@@ -2477,11 +2479,12 @@ export default function App() {
           throw new Error(data.detail || 'This tribute has not been verified or settled yet.');
         }
         if (!cancelled) {
-          setVerifiedTribute(data);
+          const tribute = { ...data, message: normalizeMessageQuotes(data.message) };
+          setVerifiedTribute(tribute);
           if (callbackOrderId) {
-            const cleanShareUrl = `${window.location.origin}${window.location.pathname}?tribute=${encodeURIComponent(data.token)}`;
+            const cleanShareUrl = `${window.location.origin}${window.location.pathname}?tribute=${encodeURIComponent(tribute.token)}`;
             saveToLocalVault({
-              ...data,
+              ...tribute,
               verified: true,
               share_url: cleanShareUrl,
               minted_at: new Date().toISOString(),
@@ -3044,7 +3047,7 @@ export default function App() {
         star_alignment: starAlignment.trim() || 'Lyra • Vega Zenith',
         symphony_id: symphonyId,
         memory_note: memoryNote.trim(),
-        message: message.trim(),
+        message: normalizeMessageQuotes(message),
         amount_usd: enforcedUsd,
         show_amount: showAmount,
         occasion,
@@ -3156,7 +3159,7 @@ export default function App() {
           star_alignment: starAlignment.trim() || 'Lyra • Vega Zenith',
           symphony_id: symphonyId,
           memory_note: memoryNote.trim(),
-          message: message.trim(),
+          message: normalizeMessageQuotes(message),
           amount_usd: enforcedUsd,
           show_amount: showAmount,
           is_live_test: isLiveTest,
@@ -3342,7 +3345,7 @@ export default function App() {
           star_alignment: starAlignment.trim() || 'Lyra • Vega Zenith',
           symphony_id: symphonyId,
           memory_note: memoryNote.trim(),
-          message: message.trim(),
+          message: normalizeMessageQuotes(message),
           amount_usd: enforcedUsd,
           show_amount: showAmount,
           pre_reveal_mode: isApologyCard(occasion, secondaryOccasion) ? 'none' : preRevealMode,
@@ -4953,7 +4956,7 @@ const stripAndCompressImage = (file) =>
             style={{ animation: revealCfg.messageAnim }}
             className="text-base sm:text-xl font-serif italic leading-relaxed text-[#FAF6EE] mb-7 [text-shadow:0_2px_14px_rgba(0,0,0,0.98)]"
           >
-            “{verifiedTribute.message}”
+            “{normalizeMessageQuotes(verifiedTribute.message)}”
           </p>
 
           {verifiedTribute.show_amount && (
@@ -5271,7 +5274,7 @@ const stripAndCompressImage = (file) =>
                   )}
 
                   <p className="text-sm sm:text-base font-serif italic text-[#FAF6EE] leading-relaxed my-4 [text-shadow:0_2px_12px_rgba(0,0,0,0.98)]">
-                    “{message}”
+                    “{normalizeMessageQuotes(message)}”
                   </p>
                   {secondaryOccasion && (
                     <p className="text-xs font-serif italic text-[#FAF6EE]/70 leading-relaxed -mt-2 mb-4">
@@ -6249,7 +6252,7 @@ const stripAndCompressImage = (file) =>
                     {greetingFor(occasion, lang)}, {recipientName || 'Recipient'}
                   </h3>
                   <p className="text-sm sm:text-base font-serif italic text-[#FAF6EE] leading-relaxed mb-4 [text-shadow:0_2px_12px_rgba(0,0,0,0.98)]">
-                    “{message}”
+                    “{normalizeMessageQuotes(message)}”
                   </p>
                   <p className="text-sm font-serif text-[#FDE68A] mb-5 [text-shadow:0_2px_10px_rgba(0,0,0,0.98)]">
                     Devotedly yours, {senderName || 'Sender'}
