@@ -62,6 +62,9 @@ import {
 import { OCCASIONS, getOccasion, getTributeMessages } from './occasions.js';
 import { getRevealConfig } from './reveals.js';
 import { createPreRevealResponse, getPreRevealQuestions } from './preRevealGames.js';
+import BirthdayExperience from './BirthdayExperience.jsx';
+import BirthdaySliceCard from './BirthdaySliceCard.jsx';
+import { DEFAULT_BIRTHDAY_CONFIG, birthdayText, normalizeBirthdayConfig } from './birthday.js';
 import { makeT, LANGUAGES, detectLang, MEMORY_PREFIX, occasionLabel, relationshipLabel, greetingFor, occasionBadge, occasionInviteTitle } from './i18n.js';
 
 const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/$/, '');
@@ -100,7 +103,7 @@ function getInitialRecipientViewMode(token) {
   if (!token) return 'editor';
   try {
     const params = new URLSearchParams(window.location.search);
-    if (params.get('sender_preview') === '1') return 'sender';
+    if (params.get('sender_preview') === '1' || params.get('view') === 'sender') return 'sender';
     const ownerKey = localStorage.getItem(OWNER_KEY_STORAGE);
     if (!ownerKey) return 'recipient';
     const savedVault = JSON.parse(localStorage.getItem(VAULT_STORAGE_KEY) || '[]');
@@ -192,6 +195,69 @@ function readVideoMetadata(file) {
   });
 }
 
+async function uploadBirthdaySurprisePhoto(token, file) {
+  const encodedToken = encodeURIComponent(token);
+  const key = getOwnerKey();
+  const signResponse = await fetch(`${API_URL}/api/tributes/${encodedToken}/birthday-photo/sign`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ key }),
+  });
+  const sign = await signResponse.json().catch(() => ({}));
+  if (!signResponse.ok) throw new Error(sign.detail || 'Could not authorize the birthday photo upload.');
+
+  const form = new FormData();
+  form.append('file', file, file.name || 'birthday-surprise.jpg');
+  appendCloudinarySignedParams(form, sign);
+  const uploaded = await uploadCloudinaryFile(
+    `https://api.cloudinary.com/v1_1/${sign.cloud_name}/image/upload`,
+    form,
+  );
+  const saveResponse = await fetch(`${API_URL}/api/tributes/${encodedToken}/birthday-photo`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      key,
+      public_id: normalizeCloudinaryPublicId(uploaded.public_id),
+    }),
+  });
+  const saved = await saveResponse.json().catch(() => ({}));
+  if (!saveResponse.ok || !saved.birthday_config) {
+    throw new Error(saved.detail || 'Could not save the birthday photo.');
+  }
+  return saved.birthday_config;
+}
+
+async function uploadBirthdayVoiceWish(token, blob) {
+  const encodedToken = encodeURIComponent(token);
+  const key = getOwnerKey();
+  const signResponse = await fetch(`${API_URL}/api/tributes/${encodedToken}/birthday-voice/sign`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ key }),
+  });
+  const sign = await signResponse.json().catch(() => ({}));
+  if (!signResponse.ok) throw new Error(sign.detail || 'Could not authorize the voice wish upload.');
+
+  const form = new FormData();
+  form.append('file', blob, `voice-wish.${(blob.type || '').includes('mp4') ? 'mp4' : 'webm'}`);
+  appendCloudinarySignedParams(form, sign);
+  const uploaded = await uploadCloudinaryFile(
+    `https://api.cloudinary.com/v1_1/${sign.cloud_name}/video/upload`,
+    form,
+  );
+  const saveResponse = await fetch(`${API_URL}/api/tributes/${encodedToken}/birthday-voice`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ key, public_id: normalizeCloudinaryPublicId(uploaded.public_id) }),
+  });
+  const saved = await saveResponse.json().catch(() => ({}));
+  if (!saveResponse.ok || !saved.birthday_config) {
+    throw new Error(saved.detail || 'Could not save the voice wish.');
+  }
+  return saved.birthday_config;
+}
+
 const COMPOSE_PLACEHOLDER = {
   en: 'Write what really happened and how you feel. Only real moments and facts you mention will be used, nothing will be made up.',
   hi: 'बताइए क्या चल रहा है, आप क्या कहना चाहते हैं, कोई उलझन है, या कोई ख़ास याद जो इसमें होनी चाहिए?',
@@ -241,7 +307,7 @@ const COMPOSE_NOTICE = {
 };
 
 // Ye occasions dashboard par nahi dikhenge. Data aur backend support delete nahi hua hai.
-const HIDDEN_OCCASIONS = new Set(['diwali', 'new_year']);
+const HIDDEN_OCCASIONS = new Set(['diwali']);
 const VISIBLE_OCCASIONS = OCCASIONS.filter((o) => !HIDDEN_OCCASIONS.has(o.id));
 
 const ARCHETYPES = [
@@ -255,14 +321,14 @@ const ARCHETYPES = [
 const SYMPHONIES = [
   {
     id: 'celesta',
-    name: 'Silent Night Celesta',
+    name: 'Midnight Celesta',
     desc: 'Crystalline music-box chimes & warm string pad',
     tempoMs: 780,
     notes: [523.25, 659.25, 783.99, 659.25, 587.33, 698.46, 880.0, 783.99, 659.25, 523.25, 587.33, 493.88],
   },
   {
     id: 'waltz',
-    name: 'Winter Waltz Strings',
+    name: 'Midnight Waltz Strings',
     desc: '3/4 grand ballroom waltz & velvet harmonic cello',
     tempoMs: 640,
     notes: [392.0, 493.88, 587.33, 659.25, 587.33, 493.88, 440.0, 523.25, 659.25, 783.99, 659.25, 523.25],
@@ -278,7 +344,7 @@ const SYMPHONIES = [
 
 const RELATIONSHIP_THEMES = {
   'Lover / Soulmate': {
-    atmosphereName: 'Crimson Velvet & Christmas Gold',
+    atmosphereName: 'Crimson Velvet & Champagne Gold',
     skyCenter: '#2D0B18',
     skyMid: '#13060E',
     skyEdge: '#050305',
@@ -291,9 +357,7 @@ const RELATIONSHIP_THEMES = {
     particleSecondary: [255, 250, 245],
     fireworkPalette: ['#FB7185', '#FDE68A', '#F43F5E', '#FFFBEB'],
     glowHex: '#FB7185',
-    earlyExcitement:
-      'I know December 25th is still ahead, but I am so excited and my heart could not wait another single second to show you what you mean to me—so I unlocked your Christmas monument early.',
-    inviteHeadline: 'An Early Bespoke Christmas Monument Devoted Exclusively To You',
+
   },
   'Crush (Bold Confession)': {
     atmosphereName: 'Midnight Amethyst & Starlight',
@@ -309,12 +373,10 @@ const RELATIONSHIP_THEMES = {
     particleSecondary: [255, 251, 235],
     fireworkPalette: ['#E879F9', '#FDBA74', '#D4AF37', '#FAF5FF'],
     glowHex: '#E879F9',
-    earlyExcitement:
-      'I tried to wait until December 25th, honestly—but I am way too excited and cannot hold this confession back for one more second. Open your early Christmas monument right now.',
-    inviteHeadline: 'I Couldn’t Wait Until December 25th To Send You This',
+
   },
   'Family / Parents': {
-    atmosphereName: 'Yuletide Emerald & Hearth Gold',
+    atmosphereName: 'Emerald Velvet & Champagne Gold',
     skyCenter: '#1E1A09',
     skyMid: '#0A1912',
     skyEdge: '#040505',
@@ -327,12 +389,10 @@ const RELATIONSHIP_THEMES = {
     particleSecondary: [236, 253, 245],
     fireworkPalette: ['#FBBF24', '#34D399', '#FDE68A', '#FFFBEB'],
     glowHex: '#34D399',
-    earlyExcitement:
-      'Christmas is still around the corner, yet I am so grateful and excited that I could not wait another moment to honor everything you have done for me. An early Christmas tribute for you.',
-    inviteHeadline: 'An Early Christmas Monument of Gratitude & Family Honor',
+
   },
   'Ride-or-Die Best Friend': {
-    atmosphereName: 'Winter Sapphire & Frost Gold',
+    atmosphereName: 'Midnight Sapphire & Champagne Gold',
     skyCenter: '#0A2342',
     skyMid: '#060F1E',
     skyEdge: '#030508',
@@ -345,9 +405,7 @@ const RELATIONSHIP_THEMES = {
     particleSecondary: [255, 251, 235],
     fireworkPalette: ['#38BDF8', '#FDE047', '#818CF8', '#F0F9FF'],
     glowHex: '#38BDF8',
-    earlyExcitement:
-      'Why wait till December 25th when real ones celebrate early? I am too hyped and couldn’t wait one more second to drop this Christmas monument for you!',
-    inviteHeadline: 'Couldn’t Wait Till Dec 25 — Your Exclusive Christmas Monument',
+
   },
   'VIP / Mentor': {
     atmosphereName: 'Obsidian & Sovereign 24K Gold',
@@ -363,9 +421,7 @@ const RELATIONSHIP_THEMES = {
     particleSecondary: [248, 250, 252],
     fireworkPalette: ['#FDE68A', '#D4AF37', '#E2E8F0', '#FFFBEB'],
     glowHex: '#D4AF37',
-    earlyExcitement:
-      'Ahead of December 25th, I could not wait another moment to express my deepest respect and appreciation—please accept this early Christmas monument commissioned in your honor.',
-    inviteHeadline: 'An Early Sovereign Christmas Tribute In Your Honor',
+
   },
 };
 
@@ -457,56 +513,77 @@ function dualOccasionCopy(locale, primary, secondary) {
   return copy[locale] || copy.en;
 }
 
-function getRelationshipTheme(rel) {
-  return RELATIONSHIP_THEMES[rel] || RELATIONSHIP_THEMES['Lover / Soulmate'];
+// New Year 2027: midnight obsidian, champagne gold and golden fireworks.
+// Only colours are overridden, so every relationship keeps its own layout and copy.
+const NEW_YEAR_THEME = {
+  atmosphereName: 'Midnight Obsidian & Champagne Gold',
+  skyCenter: '#17120A',
+  skyMid: '#080910',
+  skyEdge: '#020204',
+  aurora1: 'rgba(212, 175, 55, 0.2)',
+  aurora2: 'rgba(247, 231, 180, 0.12)',
+  rayColor: 'rgba(247, 231, 180, 0.14)',
+  ringColor: 'rgba(212, 175, 55, 0.22)',
+  bokehColor: 'rgba(247, 231, 180, 0.12)',
+  particlePrimary: [247, 231, 180],
+  particleSecondary: [255, 250, 240],
+  fireworkPalette: ['#F7E7B4', '#D4AF37', '#FDE68A', '#FFFBEB', '#C9A24B'],
+  glowHex: '#D4AF37',
+};
+
+function getRelationshipTheme(rel, occasionId) {
+  const base = RELATIONSHIP_THEMES[rel] || RELATIONSHIP_THEMES['Lover / Soulmate'];
+  return occasionId === 'new_year' ? { ...base, ...NEW_YEAR_THEME } : base;
 }
 
 function getSymphonyConfig(symphonyId) {
   return SYMPHONIES.find((s) => s.id === symphonyId) || SYMPHONIES[0];
 }
 
-function getChristmasClock(now = new Date()) {
-  const year = now.getFullYear();
-  const xmasStart = new Date(year, 11, 25, 0, 0, 0);
-  const xmasEnd = new Date(year, 11, 26, 23, 59, 59);
+const NEW_YEAR_YEAR = 2027;
+const NEW_YEAR_DEFAULT_DATE = `January 1, ${NEW_YEAR_YEAR}`;
 
-  if (now < xmasStart) {
-    const diffMs = xmasStart.getTime() - now.getTime();
+function getNewYearClock(now = new Date()) {
+  const midnight = new Date(NEW_YEAR_YEAR, 0, 1, 0, 0, 0);
+  const windowEnd = new Date(NEW_YEAR_YEAR, 0, 2, 23, 59, 59);
+
+  if (now < midnight) {
+    const diffMs = midnight.getTime() - now.getTime();
     const days = Math.floor(diffMs / (1000 * 60 * 60 * 24));
     const hours = Math.floor((diffMs / (1000 * 60 * 60)) % 24);
     const minutes = Math.floor((diffMs / (1000 * 60)) % 60);
     const seconds = Math.floor((diffMs / 1000) % 60);
     return {
       isBefore: true,
-      isChristmasDay: false,
+      isNewYearDay: false,
       days,
       hours,
       minutes,
       seconds,
-      badgeText: `${days}d ${String(hours).padStart(2, '0')}h ${String(minutes).padStart(2, '0')}m ${String(seconds).padStart(2, '0')}s until Christmas Day`,
+      badgeText: `${days}d ${String(hours).padStart(2, '0')}h ${String(minutes).padStart(2, '0')}m ${String(seconds).padStart(2, '0')}s until New Year ${NEW_YEAR_YEAR}`,
     };
   }
 
-  if (now <= xmasEnd) {
+  if (now <= windowEnd) {
     return {
       isBefore: false,
-      isChristmasDay: true,
+      isNewYearDay: true,
       days: 0,
       hours: 0,
       minutes: 0,
       seconds: 0,
-      badgeText: 'December 25 • Christmas Day Has Arrived',
+      badgeText: `January 1 • Happy New Year ${NEW_YEAR_YEAR}`,
     };
   }
 
   return {
     isBefore: false,
-    isChristmasDay: false,
+    isNewYearDay: false,
     days: 0,
     hours: 0,
     minutes: 0,
     seconds: 0,
-    badgeText: `Yuletide ${year} • Eternal Keepsake Edition`,
+    badgeText: `New Year ${NEW_YEAR_YEAR} • Eternal Keepsake Edition`,
   };
 }
 
@@ -520,29 +597,29 @@ const STAR_DEDICATIONS = [
 
 const POETIC_TRIBUTES = {
   'Lover / Soulmate': [
-    'In a world crowded with fleeting promises and passing seasons, I wanted this Christmas to hold an unbreakable monument to what you mean to me. Loving you has transformed quiet winter evenings into the finest chapters of my life—you are my sanctuary, my compass, and the single greatest fortune I will ever know.',
-    'Every December light across the night sky is a quiet reminder of the warmth, grace, and certainty you bring into my world without ever asking for anything in return. Consider this bespoke celestial monument a permanent vow: wherever time and distance take us, my heart belongs wholly and fiercely to you.',
-    'Some people spend an entire lifetime searching for a place that feels like home; I found mine the very second you walked into my life. Merry Christmas to the soul who turns ordinary days into gold and makes every tomorrow worth waiting for.',
+    'In a world crowded with fleeting promises and passing seasons, I wanted the turning of this year to hold an unbreakable monument to what you mean to me. Loving you has turned quiet evenings into the finest chapters of my life—you are my sanctuary, my certainty, and my favorite beginning.',
+    'Every light across the midnight sky is a quiet reminder of the warmth, grace, and certainty you bring into my world without ever asking for anything in return. Consider this bespoke celestial monument a permanent vow: as 2027 begins, wherever time and distance take us, my heart stays yours.',
+    'Some people spend a lifetime searching for a place that feels like home; I found mine the very second you walked into my life. Happy New Year 2027 to the soul who turns ordinary days into gold and makes every tomorrow worth waiting for.',
   ],
   'Crush (Bold Confession)': [
-    'I am done keeping quiet about how extraordinary you are. This Christmas, instead of an ordinary message that disappears in seconds, I commissioned a permanent monument to leave zero doubt: you have captivated my mind, elevated my days, and become my favorite thought.',
-    'A casual holiday wish felt far too small for the way the room changes the moment you walk in. Consider this encrypted Christmas tribute my boldest confession—you stand apart from everyone else I have ever known, and I wanted you to have proof of how deeply I admire you.',
-    'If courage has a season, let it be this winter. While others send ordinary greetings, I wanted to carve your name into something unmistakable and lasting—so you know, without hesitation, just how rare and unforgettable you truly are to me.',
+    'I am done keeping quiet about how extraordinary you are. As 2027 begins, instead of an ordinary message that disappears in seconds, I commissioned a permanent monument to leave no doubt: you have captivated my mind, elevated my days, and become my favorite thought.',
+    'A casual greeting felt far too small for the way the room changes the moment you walk in. Consider this encrypted New Year tribute my boldest confession—you stand apart from everyone I have ever known, and I wanted you to have proof of how deeply that is true.',
+    'If courage has a season, let it be the first light of a new year. While others send ordinary greetings, I wanted to carve your name into something unmistakable and lasting—so you know, without hesitation, how rare and unforgettable you are to me.',
   ],
   'Family / Parents': [
-    'Everything I have built and everything I aspire to become stands on the quiet sacrifices, strength, and unconditional devotion you have given me year after year. Merry Christmas—may this permanent monument honor the dignity and grace with which you hold our family together.',
-    'No ordinary gift could ever repay the shelter, patience, and unwavering belief you have poured into my journey. This Christmas, I wanted to mint an enduring token of gratitude for the people who gave me both my roots and the courage to reach the stars.',
-    'Through every season and every storm, your love has remained my unshakable anchor. Wishing you a radiant Christmas filled with the same peace, pride, and warmth you have selflessly given to all of us every single day.',
+    'Everything I have built and everything I aspire to become stands on the quiet sacrifices, strength, and unconditional devotion you have given me year after year. Happy New Year 2027—may this permanent monument honor the dignity and grace with which you hold our family together.',
+    'No ordinary gift could repay the shelter, patience, and unwavering belief you have poured into my journey. As the new year begins, I wanted to mint an enduring token of gratitude for the people who gave me both my roots and the courage to reach the stars.',
+    'Through every season and every storm, your love has remained my unshakable anchor. Wishing you a radiant New Year 2027 filled with the same peace, pride, and warmth you have selflessly given to all of us every single day.',
   ],
   'Ride-or-Die Best Friend': [
-    'Through chaos, late-night breakthroughs, and victories nobody else saw coming, you have stood beside me without flinching once. Merry Christmas to the one friend whose loyalty is rarer and worth infinitely more than gold.',
+    'Through chaos, late-night breakthroughs, and victories nobody else saw coming, you have stood beside me without flinching once. Happy New Year 2027 to the one friend whose loyalty is rarer, and worth infinitely more, than gold.',
     'True loyalty is rare enough to deserve its own monument. Thank you for showing up when it mattered, speaking the truth when it was hard, and turning the toughest chapters into legendary memories—here is to conquering many more years together.',
-    'Some bonds are chosen family in the truest sense of the word. This bespoke Christmas tribute is dedicated to the person who backed my dreams from day one—may your year ahead be as extraordinary as your loyalty.',
+    'Some bonds are chosen family in the truest sense of the word. This bespoke New Year tribute is dedicated to the person who backed my dreams from day one—may your year ahead be as extraordinary as your loyalty.',
   ],
   'VIP / Mentor': [
-    'Rarely do we cross paths with someone whose vision, integrity, and generosity permanently elevate everyone fortunate enough to learn from them. Merry Christmas—this bespoke monument honors the lasting impact of your guidance and leadership.',
-    'True excellence leaves a signature long after the season passes. Thank you for setting a standard that inspires courage, clarity, and resilience—wishing you a distinguished Christmas and a year of remarkable milestones ahead.',
-    'In recognition of wisdom shared without hesitation and leadership that builds others up, please accept this cryptographically minted Christmas monument with deepest respect and enduring gratitude.',
+    'Rarely do we cross paths with someone whose vision, integrity, and generosity permanently elevate everyone fortunate enough to learn from them. Happy New Year 2027—this bespoke monument honors the lasting impact of your guidance and leadership.',
+    'True excellence leaves a signature long after the season passes. Thank you for setting a standard that inspires courage, clarity, and resilience—wishing you a distinguished New Year 2027 and a year of remarkable milestones ahead.',
+    'In recognition of wisdom shared without hesitation and leadership that builds others up, please accept this cryptographically minted New Year monument with deepest respect and enduring gratitude.',
   ],
 };
 
@@ -629,7 +706,7 @@ function getTierConfig(amountUsd) {
       badgeBg: 'rgba(16, 185, 129, 0.16)',
       borderColor: 'rgba(16, 185, 129, 0.45)',
       sealLabel: 'Emerald & Champagne Crest',
-      visualDesc: 'Northern Lights Ribbons + Crystalline Snowfall + Celesta & String Pad',
+      visualDesc: 'Northern Lights Ribbons + Champagne Stardust + Celesta & String Pad',
     };
   }
   return {
@@ -640,7 +717,7 @@ function getTierConfig(amountUsd) {
     badgeBg: 'rgba(212, 175, 55, 0.16)',
     borderColor: 'rgba(212, 175, 55, 0.45)',
     sealLabel: 'Embossed 24K Gold Wax Seal',
-    visualDesc: '24K Gold Snowfall + Christmas North Star + Solo Celesta Chimes',
+    visualDesc: '24K Champagne Stardust + Midnight North Star + Solo Celesta Chimes',
   };
 }
 
@@ -661,25 +738,25 @@ function getInitials(recipient, sender) {
 function buildLuxuryInvitationText({
   recipientName,
   senderName,
-  relationship,
   starAlignment,
   serialId,
   shareUrl,
-  isBeforeChristmas,
-  occasionId = 'christmas',
+  isBeforeNewYear,
+  occasionId = 'new_year',
   locale = 'en',
 }) {
   const occTitle = occasionInviteTitle(occasionId, locale);
-  const theme = getRelationshipTheme(relationship);
-  const excitementLine = isBeforeChristmas
-    ? `✨ "${theme.earlyExcitement}"`
-    : `🎄 "${greetingFor(occasionId, locale)}! May this bespoke celestial monument shine for you forever."`;
+  const nyT = makeT(locale);
+  const mark = occasionId === 'new_year' ? '🥂' : '✨';
+  const excitementLine = isBeforeNewYear
+    ? `✨ "${nyT.ny_early_note}"`
+    : `${mark} "${greetingFor(occasionId, locale)}! May this bespoke celestial monument shine for you forever."`;
 
   return [
-    `🎄✨ *ÉTOILE PRIVÉE • ${occTitle}* ✨🎄`,
+    `${mark}✨ *ÉTOILE PRIVÉE • ${occTitle}* ✨${mark}`,
     ``,
     `For *${recipientName}* — From *${senderName}*`,
-    `✦ *${theme.inviteHeadline}*`,
+    occasionId === 'new_year' ? `✦ *${nyT.ny_invite_headline}*` : null,
     starAlignment ? `✦ Star Dedication: *${starAlignment}*` : null,
     serialId ? `✦ Verified Vault Deed: *#${serialId}*` : null,
     ``,
@@ -754,6 +831,8 @@ function CelestialStageCanvas({
   wishTrigger = 0,
   onCanvasTap,
   showMonogram = true,
+  occasionId,
+  skyTitle = 'Tap anywhere on the midnight sky to launch golden fireworks',
 }) {
   const canvasRef = useRef(null);
   const sizeRef = useRef({ w: 600, h: 560, dpr: 1, isMobile: false });
@@ -763,7 +842,17 @@ function CelestialStageCanvas({
   const constellationRef = useRef([]);
   const meteorsRef = useRef([]);
 
-  const relTheme = useMemo(() => getRelationshipTheme(relationship), [relationship]);
+   const relTheme = useMemo(() => getRelationshipTheme(relationship, occasionId), [relationship, occasionId]);
+  const isNewYear = occasionId === 'new_year';
+  // New Year stardust honours prefers-reduced-motion: the sky stays still and fireworks only fire on tap.
+  const reduceMotion = useMemo(
+    () =>
+      isNewYear &&
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+    [isNewYear]
+  );
 
   const spawnFirework = useCallback(
     (x, y, width, height) => {
@@ -790,16 +879,54 @@ function CelestialStageCanvas({
     [tier, relTheme]
   );
 
+  // Champagne-gold confetti (falls with gravity; drawn as small rotating strips).
+  const spawnConfetti = useCallback(
+    (width, height) => {
+      const palette = relTheme.fireworkPalette;
+      const total = sizeRef.current.isMobile ? 46 : 90;
+      for (let i = 0; i < total; i++) {
+        fireworksRef.current.push({
+          x: Math.random() * width,
+          y: -10 - Math.random() * height * 0.25,
+          vx: (Math.random() - 0.5) * 1.6,
+          vy: 1.2 + Math.random() * 2.2,
+          alpha: 1,
+          decay: 0.004 + Math.random() * 0.004,
+          color: palette[i % palette.length],
+          size: 2 + Math.random() * 2.4,
+          confetti: true,
+          rot: Math.random() * Math.PI,
+          vrot: (Math.random() - 0.5) * 0.3,
+        });
+      }
+    },
+    [relTheme]
+  );
+
   useEffect(() => {
     if (burstTrigger > 0) {
       const { w, h } = sizeRef.current;
       spawnFirework(w * 0.3, h * 0.24, w, h);
-      const timer = setTimeout(() => {
-        spawnFirework(w * 0.7, h * 0.22, w, h);
-      }, 170);
-      return () => clearTimeout(timer);
+      const timers = [
+        setTimeout(() => {
+          spawnFirework(w * 0.7, h * 0.22, w, h);
+        }, 170),
+      ];
+      if (isNewYear && !reduceMotion) {
+        // Grand New Year finale: four more golden bursts plus a confetti shower.
+        [
+          [0.5, 0.18, 360],
+          [0.15, 0.34, 560],
+          [0.85, 0.32, 740],
+          [0.5, 0.3, 940],
+        ].forEach(([fx, fy, delay]) => {
+          timers.push(setTimeout(() => spawnFirework(w * fx, h * fy, w, h), delay));
+        });
+        timers.push(setTimeout(() => spawnConfetti(w, h), 300));
+      }
+      return () => timers.forEach(clearTimeout);
     }
-  }, [burstTrigger, spawnFirework]);
+  }, [burstTrigger, spawnFirework, spawnConfetti, isNewYear, reduceMotion]);
 
   useEffect(() => {
     if (wishTrigger > 0) {
@@ -867,7 +994,7 @@ function CelestialStageCanvas({
       vx: (Math.random() - 0.5) * 0.0005,
       phase: Math.random() * Math.PI * 2,
       primary: idx % 2 === 0,
-      isSnowflake: idx % 3 === 0,
+       isSparkle: idx % 3 === 0,
     }));
 
     const bokehCount = isMobInit ? 7 : 12;
@@ -895,7 +1022,7 @@ function CelestialStageCanvas({
     ];
 
     const render = () => {
-      frame++;
+      if (!reduceMotion) frame++;
       const { w, h, dpr, isMobile } = sizeRef.current;
       ctx.save();
       ctx.scale(dpr, dpr);
@@ -944,7 +1071,7 @@ function CelestialStageCanvas({
       ctx.restore();
 
       bokehOrbsRef.current.forEach((orb) => {
-        orb.y += orb.vy;
+        if (!reduceMotion) orb.y += orb.vy;
         if (orb.y < -0.1) orb.y = 1.1;
         const ox = orb.x * w;
         const oy = orb.y * h;
@@ -1053,7 +1180,7 @@ function CelestialStageCanvas({
         ctx.fillText('ETERNITY CONSTELLATION MONOGRAM', w * 0.5, isMobile ? 80 : 92);
         ctx.restore();
 
-        if (Math.random() < (isMobile ? 0.03 : 0.045)) {
+        if (!reduceMotion && Math.random() < (isMobile ? 0.03 : 0.045)) {
           meteorsRef.current.push({
             x: Math.random() * w * 0.8,
             y: Math.random() * h * 0.25,
@@ -1064,7 +1191,7 @@ function CelestialStageCanvas({
         }
       }
 
-      if (tier >= 3 && frame % (tier >= 4 ? 100 : 145) === 0) {
+      if (!reduceMotion && tier >= 3 && frame % (tier >= 4 ? 100 : 145) === 0) {
         spawnFirework(undefined, undefined, w, h);
       }
 
@@ -1089,10 +1216,17 @@ function CelestialStageCanvas({
       const [pR, pG, pB] = relTheme.particlePrimary;
       const [sR, sG, sB] = relTheme.particleSecondary;
       particlesRef.current.forEach((p) => {
-        p.y += p.vy;
-        p.x += p.vx + Math.sin(frame * 0.015 + p.phase) * 0.00035;
+        if (!reduceMotion) {
+          // New Year: champagne-bubble stardust drifts upward; other occasions keep the gentle downward drift.
+          p.y += isNewYear ? -p.vy * 0.75 : p.vy;
+          p.x += p.vx + Math.sin(frame * 0.015 + p.phase) * 0.00035;
+        }
         if (p.y > 1) {
           p.y = -0.02;
+          p.x = Math.random();
+        }
+        if (p.y < -0.03) {
+          p.y = 1.02;
           p.x = Math.random();
         }
         if (p.x > 1) p.x = 0;
@@ -1102,16 +1236,22 @@ function CelestialStageCanvas({
         const py = p.y * h;
         const twinkle = 0.55 + Math.sin(frame * 0.05 + p.phase) * 0.45;
 
-        if (p.isSnowflake && p.r > 2.2) {
-          ctx.strokeStyle = `rgba(255, 252, 245, ${twinkle * 0.85})`;
-          ctx.lineWidth = 1;
-          const arm = p.r * 1.45;
+        if (p.isSparkle && p.r > 2.2) {
+          // Four-point champagne-gold glint (replaces the old cross-shaped flake).
+          const arm = p.r * 1.7;
+          const waist = arm * 0.22;
+          ctx.fillStyle = `rgba(255, 244, 214, ${twinkle * 0.9})`;
           ctx.beginPath();
-          ctx.moveTo(px - arm, py);
-          ctx.lineTo(px + arm, py);
           ctx.moveTo(px, py - arm);
+          ctx.lineTo(px + waist, py - waist);
+          ctx.lineTo(px + arm, py);
+          ctx.lineTo(px + waist, py + waist);
           ctx.lineTo(px, py + arm);
-          ctx.stroke();
+          ctx.lineTo(px - waist, py + waist);
+          ctx.lineTo(px - arm, py);
+          ctx.lineTo(px - waist, py - waist);
+          ctx.closePath();
+          ctx.fill();
         } else {
           ctx.beginPath();
           ctx.arc(px, py, p.r, 0, Math.PI * 2);
@@ -1131,6 +1271,17 @@ function CelestialStageCanvas({
         fw.alpha -= fw.decay;
 
         const a = Math.max(0, fw.alpha);
+        if (fw.confetti) {
+          fw.rot += fw.vrot;
+          ctx.globalAlpha = a;
+          ctx.fillStyle = fw.color;
+          ctx.save();
+          ctx.translate(fw.x, fw.y);
+          ctx.rotate(fw.rot);
+          ctx.fillRect(-fw.size, -fw.size * 0.45, fw.size * 2, fw.size * 0.9);
+          ctx.restore();
+          return;
+        }
         ctx.globalAlpha = a * 0.28;
         ctx.fillStyle = fw.color;
         ctx.beginPath();
@@ -1157,7 +1308,7 @@ function CelestialStageCanvas({
         window.removeEventListener('resize', updateDimensions);
       }
     };
-  }, [tier, relTheme, recipientName, senderName, spawnFirework, showMonogram]);
+  }, [tier, relTheme, recipientName, senderName, spawnFirework, showMonogram, isNewYear, reduceMotion]);
 
   const handleTap = (e) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -1169,7 +1320,7 @@ function CelestialStageCanvas({
     <canvas
       ref={canvasRef}
       onClick={handleTap}
-      title="Tap anywhere on the Christmas night sky to launch fireworks"
+       title={skyTitle}
       className="absolute inset-0 w-full h-full cursor-pointer touch-manipulation"
     />
   );
@@ -1989,6 +2140,40 @@ function PrivateFilmCard({ url, duration, translations, onPlay, onPause, onEnded
   );
 }
 
+function NewYearHero({ clock, T }) {
+  const pad = (n) => String(n).padStart(2, '0');
+  const cells = [
+    [clock.days, T.ny_unit_days],
+    [pad(clock.hours), T.ny_unit_hours],
+    [pad(clock.minutes), T.ny_unit_minutes],
+    [pad(clock.seconds), T.ny_unit_seconds],
+  ];
+  return (
+    <section className="ny-hero ny-hero-big mb-5 sm:mb-6 rounded-3xl border" aria-label={clock.badgeText}>
+      <span className="ny-hero-stardust" aria-hidden="true" />
+      <div className="relative z-10 flex flex-col lg:flex-row items-center lg:items-end justify-between gap-6 text-center lg:text-left">
+        <div>
+          <p className="ny-kicker">{T.ny_hero_kicker}</p>
+          <p className="ny-year" aria-hidden="true">{NEW_YEAR_YEAR}</p>
+          <h1 className="ny-title">{T.hero_title}</h1>
+        </div>
+        {clock.isBefore ? (
+          <div className="ny-count-grid" role="timer" aria-label={clock.badgeText}>
+            {cells.map(([value, label]) => (
+              <div key={label} className="ny-count-cell">
+                <span className="ny-count-num">{value}</span>
+                <span className="ny-count-label">{label}</span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="ny-arrived">{clock.badgeText}</p>
+        )}
+      </div>
+    </section>
+  );
+}
+
 export default function App() {
   const { tributeToken, callbackOrderId } = useMemo(() => {
     const params = new URLSearchParams(window.location.search);
@@ -2002,11 +2187,11 @@ export default function App() {
     return ['localhost', '127.0.0.1'].includes(window.location.hostname);
   }, []);
 
-  const [xmasClockRaw, setXmasClock] = useState(() => getChristmasClock(new Date()));
+  const [newYearClockRaw, setNewYearClock] = useState(() => getNewYearClock(new Date()));
 
   useEffect(() => {
     const timer = setInterval(() => {
-      setXmasClock(getChristmasClock(new Date()));
+      setNewYearClock(getNewYearClock(new Date()));
     }, 1000);
     return () => clearInterval(timer);
   }, []);
@@ -2035,17 +2220,46 @@ export default function App() {
   const [vaultOpened, setVaultOpened] = useState(false);
 
   const [relationship, setRelationship] = useState('Lover / Soulmate');
-  const [occasion, setOccasion] = useState('christmas');
+ const [occasion, setOccasion] = useState('new_year');
+  const [birthdayConfig, setBirthdayConfig] = useState(DEFAULT_BIRTHDAY_CONFIG);
+  const [birthdaySurprisePhotoFile, setBirthdaySurprisePhotoFile] = useState(null);
+  const [birthdayPhotoPreviewUrl, setBirthdayPhotoPreviewUrl] = useState('');
+  const [birthdayPhotoBusy, setBirthdayPhotoBusy] = useState(false);
+  const [birthdayPhotoError, setBirthdayPhotoError] = useState('');
+  const birthdayPhotoUploadTokenRef = useRef('');
+  const [birthdayVoiceWishBlob, setBirthdayVoiceWishBlob] = useState(null);
+  const [birthdayVoicePreviewUrl, setBirthdayVoicePreviewUrl] = useState('');
+  const [birthdayVoiceBusy, setBirthdayVoiceBusy] = useState(false);
+  const [birthdayVoiceError, setBirthdayVoiceError] = useState('');
+  const birthdayVoiceUploadTokenRef = useRef('');
+  useEffect(() => {
+    if (!birthdayVoiceWishBlob) {
+      setBirthdayVoicePreviewUrl('');
+      return undefined;
+    }
+    const previewUrl = URL.createObjectURL(birthdayVoiceWishBlob);
+    setBirthdayVoicePreviewUrl(previewUrl);
+    return () => URL.revokeObjectURL(previewUrl);
+  }, [birthdayVoiceWishBlob]);
+  useEffect(() => {
+    if (!birthdaySurprisePhotoFile) {
+      setBirthdayPhotoPreviewUrl('');
+      return undefined;
+    }
+    const previewUrl = URL.createObjectURL(birthdaySurprisePhotoFile);
+    setBirthdayPhotoPreviewUrl(previewUrl);
+    return () => URL.revokeObjectURL(previewUrl);
+  }, [birthdaySurprisePhotoFile]);
   const [secondaryOccasion, setSecondaryOccasion] = useState('');
   const [lang, setLang] = useState(() => detectLang());
   const [recipientName, setRecipientName] = useState('Elena');
   const [nickname, setNickname] = useState('My Safe Harbor');
   const [nicknameEdited, setNicknameEdited] = useState(false);
   const [senderName, setSenderName] = useState('Julian');
-  const [dedicationDate, setDedicationDate] = useState('December 25, 2026');
+  const [dedicationDate, setDedicationDate] = useState(NEW_YEAR_DEFAULT_DATE);
   const [starAlignment, setStarAlignment] = useState(STAR_DEDICATIONS[0]);
   const [symphonyId, setSymphonyId] = useState('celesta');
-  const [memoryNote, setMemoryNote] = useState('Walking under the December lights when time stood still');
+  const [memoryNote, setMemoryNote] = useState(() => makeT(lang).memory_default);
   const [memoryNoteEdited, setMemoryNoteEdited] = useState(false);
   const [message, setMessage] = useState(() => {
     const list =
@@ -2090,6 +2304,9 @@ export default function App() {
   const [situation, setSituation] = useState('');
   const [composeSource, setComposeSource] = useState('');
   const [replyError, setReplyError] = useState('');
+  const [birthdayActionBusy, setBirthdayActionBusy] = useState(false);
+  const [birthdayActionError, setBirthdayActionError] = useState('');
+  const [sliceCardDismissed, setSliceCardDismissed] = useState(false);
   const [unlockDate, setUnlockDate] = useState('');
   const [mediaDraft, setMediaDraft] = useState({
     photos: [],
@@ -2202,31 +2419,32 @@ export default function App() {
     [],
   );
 
-  const clockOccasion = (tributeToken && verifiedTribute ? verifiedTribute.occasion : occasion) || 'christmas';
-  const xmasClock = useMemo(() => {
+  const clockOccasion = (tributeToken && verifiedTribute ? verifiedTribute.occasion : occasion) || 'new_year';
+  const newYearClock = useMemo(() => {
     const pad = (n) => String(n).padStart(2, '0');
-    if (clockOccasion !== 'christmas') {
+    if (clockOccasion !== 'new_year') {
       return {
-        ...xmasClockRaw,
+        ...newYearClockRaw,
         isBefore: false,
-        isChristmasDay: false,
+        isNewYearDay: false,
         badgeText: occasionBadge(clockOccasion, activeLang),
       };
     }
-    if (xmasClockRaw.isBefore) {
+    if (newYearClockRaw.isBefore) {
       return {
-        ...xmasClockRaw,
-        badgeText: `${xmasClockRaw.days}d ${pad(xmasClockRaw.hours)}h ${pad(xmasClockRaw.minutes)}m ${pad(xmasClockRaw.seconds)}s ${T.until_christmas}`,
+        ...newYearClockRaw,
+        badgeText: `${newYearClockRaw.days}d ${pad(newYearClockRaw.hours)}h ${pad(newYearClockRaw.minutes)}m ${pad(newYearClockRaw.seconds)}s ${T.until_new_year}`,
       };
     }
-    if (xmasClockRaw.isChristmasDay) {
-      return { ...xmasClockRaw, badgeText: T.xmas_arrived };
+    if (newYearClockRaw.isNewYearDay) {
+      return { ...newYearClockRaw, badgeText: T.new_year_arrived };
     }
-    return { ...xmasClockRaw, badgeText: occasionBadge('christmas', activeLang) };
-  }, [xmasClockRaw, clockOccasion, activeLang]);
+    return { ...newYearClockRaw, badgeText: occasionBadge('new_year', activeLang) };
+  }, [newYearClockRaw, clockOccasion, activeLang]);
 
   const changeLang = (code) => {
     setLang(code);
+    if (!memoryNoteEdited) setMemoryNote(makeT(code).memory_default);
     if (!messageIsCustom) {
       const list =
         getTributeMessages(occasion, relationship, code) ||
@@ -2248,7 +2466,13 @@ export default function App() {
     document.documentElement.lang = activeLang === 'hi' ? 'hi' : activeLang === 'hi-Latn' ? 'en' : activeLang;
   }, [activeLang]);
   const [burstTrigger, setBurstTrigger] = useState(0);
-  const [wishTrigger, setWishTrigger] = useState(0);
+    const [wishTrigger, setWishTrigger] = useState(0);
+
+  // Midnight moment: when the countdown reaches zero (or the page opens on New Year's Day) fire the finale.
+  const newYearDayNow = newYearClockRaw.isNewYearDay;
+  useEffect(() => {
+    if (newYearDayNow) setBurstTrigger((n) => n + 1);
+  }, [newYearDayNow]);
   const [wishGranted, setWishGranted] = useState(false);
   const [activePolicyModal, setActivePolicyModal] = useState(null);
 
@@ -2272,7 +2496,10 @@ export default function App() {
   };
 
   const tierInfo = useMemo(() => getTierConfig(activeData.amount_usd), [activeData.amount_usd]);
-  const activeRelTheme = useMemo(() => getRelationshipTheme(activeData.relationship), [activeData.relationship]);
+    const activeRelTheme = useMemo(
+    () => getRelationshipTheme(activeData.relationship, clockOccasion),
+    [activeData.relationship, clockOccasion]
+  );
 
   const saveToLocalVault = useCallback((record) => {
     setMintedVault((prev) => {
@@ -2318,6 +2545,15 @@ export default function App() {
     const items = data.items.map((it) => ({
       ...it,
       message: normalizeMessageQuotes(it.message),
+      birthday_config: it.occasion === 'birthday' ? normalizeBirthdayConfig(it.birthday_config) : null,
+      birthday_interaction: it.occasion === 'birthday'
+        ? {
+            candles_blown_at: null,
+            cake_cut_at: null,
+            bite_sent_at: null,
+            ...(it.birthday_interaction || {}),
+          }
+        : null,
       verified: true,
       share_url: `${origin}?tribute=${encodeURIComponent(it.token)}`,
     }));
@@ -2505,7 +2741,20 @@ export default function App() {
           throw new Error(data.detail || 'This tribute has not been verified or settled yet.');
         }
         if (!cancelled) {
-          const tribute = { ...data, message: normalizeMessageQuotes(data.message) };
+          const tribute = {
+            ...data,
+            message: normalizeMessageQuotes(data.message),
+            birthday_config:
+              data.occasion === 'birthday' ? normalizeBirthdayConfig(data.birthday_config) : null,
+            birthday_interaction: data.occasion === 'birthday'
+              ? {
+                  candles_blown_at: null,
+                  cake_cut_at: null,
+                  bite_sent_at: null,
+                  ...(data.birthday_interaction || {}),
+                }
+              : null,
+          };
           setVerifiedTribute(tribute);
           if (callbackOrderId) {
             const cleanShareUrl = `${window.location.origin}${window.location.pathname}?tribute=${encodeURIComponent(tribute.token)}`;
@@ -3069,7 +3318,7 @@ export default function App() {
         sender_name: senderName.trim(),
         relationship,
         nickname: nickname.trim(),
-        dedication_date: dedicationDate.trim() || 'December 25, 2026',
+        dedication_date: dedicationDate.trim() || NEW_YEAR_DEFAULT_DATE,
         star_alignment: starAlignment.trim() || 'Lyra • Vega Zenith',
         symphony_id: symphonyId,
         memory_note: memoryNote.trim(),
@@ -3078,6 +3327,15 @@ export default function App() {
         show_amount: showAmount,
         occasion,
         secondary_occasion: secondaryOccasion || null,
+        birthday_config: occasion === 'birthday'
+          ? normalizeBirthdayConfig(verifyData.birthday_config || birthdayConfig)
+          : null,
+        birthday_interaction: {
+          candles_blown_at: null,
+          cake_cut_at: null,
+          bite_sent_at: null,
+          ...(verifyData.birthday_interaction || {}),
+        },
         photo_url: verifyData.photo_url || null,
         audio_url: verifyData.audio_url || null,
         photos:
@@ -3131,6 +3389,7 @@ export default function App() {
       showAmount,
       occasion,
       secondaryOccasion,
+      birthdayConfig,
       preRevealMode,
       saveToLocalVault,
     ]
@@ -3181,7 +3440,7 @@ export default function App() {
           sender_name: senderName.trim(),
           relationship,
           nickname: nickname.trim(),
-          dedication_date: dedicationDate.trim() || 'December 25, 2026',
+          dedication_date: dedicationDate.trim() || NEW_YEAR_DEFAULT_DATE,
           star_alignment: starAlignment.trim() || 'Lyra • Vega Zenith',
           symphony_id: symphonyId,
           memory_note: memoryNote.trim(),
@@ -3194,6 +3453,7 @@ export default function App() {
           locale: lang,
           pre_reveal_mode: isApologyCard(occasion, secondaryOccasion) ? 'none' : preRevealMode,
           unlock_at: unlockDate,
+          birthday_config: occasion === 'birthday' ? normalizeBirthdayConfig(birthdayConfig) : undefined,
           owner_key: getOwnerKey(),
           client_request_id: clientRequestId,
       };
@@ -3367,7 +3627,7 @@ export default function App() {
           sender_name: senderName.trim(),
           relationship,
           nickname: nickname.trim(),
-          dedication_date: dedicationDate.trim() || 'December 25, 2026',
+          dedication_date: dedicationDate.trim() || NEW_YEAR_DEFAULT_DATE,
           star_alignment: starAlignment.trim() || 'Lyra • Vega Zenith',
           symphony_id: symphonyId,
           memory_note: memoryNote.trim(),
@@ -3376,6 +3636,11 @@ export default function App() {
           show_amount: showAmount,
           pre_reveal_mode: isApologyCard(occasion, secondaryOccasion) ? 'none' : preRevealMode,
           locale: lang,
+          occasion,
+          secondary_occasion: secondaryOccasion || '',
+          unlock_at: unlockDate,
+          birthday_config: occasion === 'birthday' ? normalizeBirthdayConfig(birthdayConfig) : undefined,
+          owner_key: getOwnerKey(),
         }),
       });
       const data = await res.json();
@@ -3393,7 +3658,7 @@ export default function App() {
   const handleDownloadKeepsake = async (dataObj, format = 'certificate') => {
     if (!dataObj || (!dataObj.verified && !dataObj.token)) return;
     const tInfo = getTierConfig(dataObj.amount_usd);
-    const rTheme = getRelationshipTheme(dataObj.relationship);
+    const rTheme = getRelationshipTheme(dataObj.relationship, dataObj.occasion || occasion);
     const isStory = format === 'story';
 
     const W = 1080;
@@ -3434,13 +3699,13 @@ export default function App() {
     ctx.fillStyle = '#D4AF37';
     ctx.font = '600 20px system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('ÉTOILE PRIVÉE  •  VERIFIED CHRISTMAS MONUMENT', W / 2, topY + 76);
+    ctx.fillText(T.poster_monument_label, W / 2, topY + 76);
 
     ctx.fillStyle = tInfo.accent;
     ctx.font = '600 17px system-ui, sans-serif';
     ctx.fillText(`${tInfo.code}  •  SERIAL #${dataObj.serial_id}`, W / 2, topY + 110);
 
-    const dateLine = `${dataObj.dedication_date || 'December 25, 2026'}  •  ${
+    const dateLine = `${dataObj.dedication_date || NEW_YEAR_DEFAULT_DATE}  •  ${
       dataObj.star_alignment || 'Lyra • Vega Zenith'
     }`;
     ctx.fillStyle = 'rgba(253, 230, 138, 0.85)';
@@ -3508,7 +3773,7 @@ export default function App() {
       ctx.font = '700 20px system-ui, sans-serif';
       const badgeLabel = dataObj.is_live_test
         ? 'VERIFIED ₹1.00 COMMUNITY BLESSING EDITION'
-        : `VERIFIED ${formatUsd(dataObj.amount_usd)} CHRISTMAS TRIBUTE`;
+        : T.poster_tribute_label.replace('{amount}', formatUsd(dataObj.amount_usd));
       ctx.fillText(badgeLabel, W / 2, footerBaseY + 33);
     }
 
@@ -3704,6 +3969,68 @@ const stripAndCompressImage = (file) =>
       return updated;
     });
   }, [settledData?.token]);
+
+  useEffect(() => {
+   const token = settledData?.token;
+   const file = birthdaySurprisePhotoFile;
+   if (!token || settledData?.occasion !== 'birthday' || !file || birthdayPhotoUploadTokenRef.current === token) {
+     return undefined;
+   }
+   birthdayPhotoUploadTokenRef.current = token;
+   let active = true;
+   setBirthdayPhotoBusy(true);
+   setBirthdayPhotoError('');
+   uploadBirthdaySurprisePhoto(token, file)
+     .then((config) => {
+       if (!active) return;
+       const normalized = normalizeBirthdayConfig(config);
+       syncSettledMedia({ birthday_config: normalized });
+       setBirthdayConfig(normalized);
+       setBirthdaySurprisePhotoFile(null);
+     })
+     .catch((error) => {
+       console.error('Birthday finale photo upload failed.', error);
+       birthdayPhotoUploadTokenRef.current = '';
+       if (active) setBirthdayPhotoError(birthdayText(lang, 'photo_upload_error'));
+     })
+     .finally(() => {
+       if (active) setBirthdayPhotoBusy(false);
+     });
+   return () => {
+     active = false;
+   };
+  }, [birthdaySurprisePhotoFile, lang, settledData?.occasion, settledData?.token, syncSettledMedia]);
+
+  useEffect(() => {
+    const token = settledData?.token;
+    const blob = birthdayVoiceWishBlob;
+    if (!token || settledData?.occasion !== 'birthday' || !blob || birthdayVoiceUploadTokenRef.current === token) {
+      return undefined;
+    }
+    birthdayVoiceUploadTokenRef.current = token;
+    let active = true;
+    setBirthdayVoiceBusy(true);
+    setBirthdayVoiceError('');
+    uploadBirthdayVoiceWish(token, blob)
+      .then((config) => {
+        if (!active) return;
+        const normalized = normalizeBirthdayConfig(config);
+        syncSettledMedia({ birthday_config: normalized });
+        setBirthdayConfig(normalized);
+        setBirthdayVoiceWishBlob(null);
+      })
+      .catch((error) => {
+        console.error('Birthday voice wish upload failed.', error);
+        birthdayVoiceUploadTokenRef.current = '';
+        if (active) setBirthdayVoiceError(birthdayText(lang, 'voice_wish_upload_error'));
+      })
+      .finally(() => {
+        if (active) setBirthdayVoiceBusy(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [birthdayVoiceWishBlob, lang, settledData?.occasion, settledData?.token, syncSettledMedia]);
 
   const syncStagedPhotoOrder = useCallback(async (token, photos) => {
     if (!token || !photos.length || photos.some((photo) => photo.status !== 'attached')) return;
@@ -4713,6 +5040,35 @@ const stripAndCompressImage = (file) =>
     }
   };
 
+  const submitBirthdayAction = async (action, note) => {
+    if (!verifiedTribute?.token) return;
+    setBirthdayActionError('');
+    setBirthdayActionBusy(true);
+    try {
+      const response = await fetch(
+        `${API_URL}/api/tributes/${encodeURIComponent(verifiedTribute.token)}/birthday-action`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(note ? { action, note } : { action }),
+        },
+      );
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.birthday_interaction) {
+        throw new Error(data.detail || birthdayText(activeLang, 'action_error'));
+      }
+      setVerifiedTribute((current) =>
+        current ? { ...current, birthday_interaction: data.birthday_interaction } : current,
+      );
+      return true;
+    } catch (error) {
+      setBirthdayActionError(error.message || birthdayText(activeLang, 'action_error'));
+      return false;
+    } finally {
+      setBirthdayActionBusy(false);
+    }
+  };
+
   const handleCopyText = (text, setFlag) => {
     navigator.clipboard.writeText(text);
     setFlag(true);
@@ -4760,7 +5116,7 @@ const stripAndCompressImage = (file) =>
       );
     }
 
-    const verifiedTheme = getRelationshipTheme(verifiedTribute.relationship);
+    const verifiedTheme = getRelationshipTheme(verifiedTribute.relationship, verifiedTribute.occasion);
     const revealCfg = getRevealConfig(verifiedTribute.relationship, activeLang);
 
     if (verifiedTribute.locked) {
@@ -4790,6 +5146,28 @@ const stripAndCompressImage = (file) =>
     }
     const verifiedSymphony = getSymphonyConfig(verifiedTribute.symphony_id);
 
+    const sliceInteraction = verifiedTribute.birthday_interaction;
+    const sliceLinkOpened = new URLSearchParams(window.location.search).get('slice') === '1';
+    if (
+      verifiedTribute.occasion === 'birthday' &&
+      sliceInteraction?.bite_sent_at &&
+      !sliceCardDismissed &&
+      (sliceLinkOpened || recipientViewMode === 'sender')
+    ) {
+      return (
+        <BirthdaySliceCard
+          recipientName={
+            (verifiedTribute.birthday_config?.cake_name || '').trim() || verifiedTribute.recipient_name
+          }
+          cakeStyle={verifiedTribute.birthday_config?.cake_style}
+          note={sliceInteraction.bite_note || ''}
+          locale={activeLang}
+          onContinue={() => setSliceCardDismissed(true)}
+          continueLabel={birthdayText(activeLang, 'slice_view_tribute')}
+        />
+      );
+    }
+
     if (!vaultOpened && showRecipientPreReveal) {
       return (
         <div className="min-h-[100dvh] bg-[#050507] text-[#FAF6EE] relative overflow-x-hidden overflow-y-auto flex items-start justify-center p-4 sm:p-6">
@@ -4801,13 +5179,14 @@ const stripAndCompressImage = (file) =>
           <CelestialStageCanvas
             tier={tierInfo.tier}
             relationship={verifiedTribute.relationship}
+            occasionId={verifiedTribute.occasion}
+            skyTitle={T.sky_tap_hint}
             recipientName={verifiedTribute.recipient_name}
             senderName={verifiedTribute.sender_name}
             burstTrigger={0}
             showMonogram={false}
           />
-          <PreRevealExperience
-            questions={recipientPreRevealQuestions}
+          <PreRevealExperience            questions={recipientPreRevealQuestions}
             questionIndex={preRevealQuestionIndex}
             reaction={preRevealReaction}
             answerLocked={preRevealAnswerLocked}
@@ -4830,6 +5209,8 @@ const stripAndCompressImage = (file) =>
           <CelestialStageCanvas
             tier={tierInfo.tier}
             relationship={verifiedTribute.relationship}
+            occasionId={verifiedTribute.occasion}
+            skyTitle={T.sky_tap_hint}
             recipientName={verifiedTribute.recipient_name}
             senderName={verifiedTribute.sender_name}
             burstTrigger={0}
@@ -4842,10 +5223,13 @@ const stripAndCompressImage = (file) =>
               </div>
             )}
             <EtoileBrandLogo size={54} className="mx-auto mb-3" />
+            {verifiedTribute.occasion === 'new_year' && (
+              <p className="ny-year ny-year-sm" aria-hidden="true">{NEW_YEAR_YEAR}</p>
+            )}
 
             <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-[#D4AF37]/45 bg-[#050507]/55 text-[#FDE68A] text-[10px] sm:text-[11px] tracking-[0.18em] uppercase mb-4">
               <Clock className="w-3.5 h-3.5 text-[#D4AF37]" />
-              <span>{xmasClock.badgeText}</span>
+              <span>{newYearClock.badgeText}</span>
             </div>
 
             <p className="text-xs tracking-[0.25em] text-[#FAF6EE]/85 uppercase mb-2 [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]">
@@ -4860,16 +5244,16 @@ const stripAndCompressImage = (file) =>
               </p>
             )}
 
-            {xmasClock.isBefore && (
+            {newYearClock.isBefore && (
               <div className="mb-4 px-4 py-3 rounded-2xl border border-[#D4AF37]/35 bg-[#050507]/50 text-xs italic font-serif text-[#FDE68A] leading-relaxed">
-                “{isApologyCard(verifiedTribute.occasion, verifiedTribute.secondary_occasion) ? T.sorry_early_note : verifiedTheme.earlyExcitement}”
+                “{isApologyCard(verifiedTribute.occasion, verifiedTribute.secondary_occasion) ? T.sorry_early_note : T.ny_early_note}”
               </div>
             )}
 
             <button
               onClick={() => {
                 setVaultOpened(true);
-                if (revealCfg.burstOnOpen) setBurstTrigger((n) => n + 1);
+                if (revealCfg.burstOnOpen || verifiedTribute.occasion === 'new_year') setBurstTrigger((n) => n + 1);
                 if (revealCfg.flourishOnOpen) playSealFlourish();
                 startSymphony(tierInfo.tier, verifiedTribute.symphony_id || 'celesta');
               }}
@@ -4915,6 +5299,8 @@ const stripAndCompressImage = (file) =>
         <CelestialStageCanvas
           tier={tierInfo.tier}
           relationship={verifiedTribute.relationship}
+          occasionId={verifiedTribute.occasion}
+          skyTitle={T.sky_tap_hint}
           recipientName={verifiedTribute.recipient_name}
           senderName={verifiedTribute.sender_name}
           burstTrigger={burstTrigger}
@@ -4977,7 +5363,7 @@ const stripAndCompressImage = (file) =>
           <EtoileBrandLogo size={44} className="mx-auto mb-3" />
 
           <p className="text-[10px] tracking-[0.24em] text-[#FDE68A] uppercase mb-1.5 [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]">
-            {verifiedTribute.dedication_date || 'December 25, 2026'} •{' '}
+            {verifiedTribute.dedication_date || NEW_YEAR_DEFAULT_DATE} •{' '}
             {verifiedTribute.star_alignment || 'Lyra • Vega Zenith'}
           </p>
 
@@ -4995,9 +5381,9 @@ const stripAndCompressImage = (file) =>
             </p>
           )}
 
-          {xmasClock.isBefore && (
+          {newYearClock.isBefore && (
             <div className="max-w-lg mx-auto mb-5 px-4 py-2.5 rounded-xl border border-[#D4AF37]/35 bg-[#050507]/45 text-xs italic font-serif text-[#FDE68A] [text-shadow:0_1px_6px_rgba(0,0,0,0.95)]">
-              “{isApologyCard(verifiedTribute.occasion, verifiedTribute.secondary_occasion) ? T.sorry_early_note : verifiedTheme.earlyExcitement}”
+              “{isApologyCard(verifiedTribute.occasion, verifiedTribute.secondary_occasion) ? T.sorry_early_note : T.ny_early_note}”
             </div>
           )}
 
@@ -5088,6 +5474,23 @@ const stripAndCompressImage = (file) =>
             </div>
           )}
 
+          {verifiedTribute.occasion === 'birthday' && (
+            <div className="mt-7">
+              <BirthdayExperience
+                config={verifiedTribute.birthday_config}
+                recipientName={verifiedTribute.recipient_name}
+                senderName={verifiedTribute.sender_name}
+                interaction={verifiedTribute.birthday_interaction}
+                onAction={recipientViewMode === 'recipient' ? submitBirthdayAction : undefined}
+                previewMode={recipientViewMode === 'sender'}
+                sliceShareUrl={`${window.location.origin}${window.location.pathname}?tribute=${encodeURIComponent(verifiedTribute.token)}&view=sender&slice=1`}
+                actionBusy={birthdayActionBusy}
+                actionError={birthdayActionError}
+                locale={activeLang}
+              />
+            </div>
+          )}
+
           <div className="mt-7 pt-5 border-t border-[#D4AF37]/30 flex flex-wrap items-center justify-center gap-2.5">
             <button
               onClick={() => handleDownloadKeepsake({ ...verifiedTribute, verified: true }, 'certificate')}
@@ -5127,18 +5530,17 @@ const stripAndCompressImage = (file) =>
     ? buildLuxuryInvitationText({
         recipientName: settledData.recipient_name,
         senderName: settledData.sender_name,
-        relationship: settledData.relationship,
         starAlignment: settledData.star_alignment,
         serialId: settledData.serial_id,
         shareUrl: settledData.share_url,
-        isBeforeChristmas: xmasClock.isBefore,
-        occasionId: settledData.occasion || 'christmas',
+        isBeforeNewYear: newYearClock.isBefore,
+        occasionId: settledData.occasion || 'new_year',
         locale: 'en',
       })
     : '';
 
   return (
-    <div className="min-h-[100dvh] bg-[#050507] text-[#FAF6EE] flex flex-col overflow-x-hidden">
+    <div className="lux-light min-h-[100dvh] bg-[#050507] text-[#FAF6EE] flex flex-col overflow-x-hidden">
       <header className="sticky top-0 z-30 border-b border-[#D4AF37]/25 bg-[#050507]/90 backdrop-blur-md">
         <div className="max-w-7xl mx-auto px-4 md:px-8 h-16 flex items-center justify-between gap-2 sm:gap-4">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
@@ -5219,12 +5621,17 @@ const stripAndCompressImage = (file) =>
         </div>
       </header>
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 md:px-8 py-5 sm:py-6">
-        <div className="mb-5 sm:mb-6 rounded-2xl border border-[#D4AF37]/25 bg-gradient-to-r from-[#0C0D12] via-[#13100A] to-[#0C0D12] px-4 sm:px-5 py-3.5 sm:py-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
+            <main className="flex-1 max-w-7xl w-full mx-auto px-4 md:px-8 py-5 sm:py-6">
+        {occasion === 'new_year' && <NewYearHero clock={newYearClock} T={T} />}
+        <div
+          className={`mb-5 sm:mb-6 rounded-2xl border border-[#D4AF37]/25 bg-gradient-to-r from-[#0C0D12] via-[#13100A] to-[#0C0D12] px-4 sm:px-5 py-3.5 sm:py-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-3${
+            occasion === 'new_year' ? ' ny-strip-hidden' : ''
+          }`}
+        >
           <div>
             <p className="text-[10px] tracking-[0.24em] text-[#D4AF37] uppercase font-semibold flex items-center gap-1.5">
               <Clock className="w-3 h-3" />
-              <span>{xmasClock.badgeText}</span>
+              <span>{newYearClock.badgeText}</span>
             </p>
             <h1 className="text-base sm:text-xl font-serif text-[#FAF6EE] mt-0.5">
               {T.hero_title}
@@ -5238,10 +5645,12 @@ const stripAndCompressImage = (file) =>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <section className="lg:col-span-7 flex flex-col gap-4">
-            <div className="relative rounded-3xl border border-[#D4AF37]/35 bg-[#090A0F] overflow-hidden min-h-[550px] sm:min-h-[650px] flex flex-col justify-between p-4 sm:p-8 shadow-[0_0_70px_rgba(212,175,55,0.12)]">
+            <div className="lux-keep relative rounded-3xl border border-[#D4AF37]/35 bg-[#090A0F] overflow-hidden min-h-[550px] sm:min-h-[650px] flex flex-col justify-between p-4 sm:p-8 shadow-[0_0_70px_rgba(212,175,55,0.12)]">
               <CelestialStageCanvas
                 tier={tierInfo.tier}
                 relationship={relationship}
+                occasionId={occasion}
+                skyTitle={T.sky_tap_hint}
                 recipientName={recipientName}
                 senderName={senderName}
                 burstTrigger={burstTrigger}
@@ -5305,7 +5714,7 @@ const stripAndCompressImage = (file) =>
                 >
                   <EtoileBrandLogo size={36} className="mx-auto mb-2.5" />
                   <p className="text-[10px] tracking-[0.24em] text-[#FDE68A] uppercase mb-1 [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]">
-                    {dedicationDate || 'December 25, 2026'} • {starAlignment}
+                    {dedicationDate || NEW_YEAR_DEFAULT_DATE} • {starAlignment}
                   </p>
                   <h2 className="text-2xl sm:text-4xl font-serif text-[#FAF6EE] mb-1 [text-shadow:0_2px_12px_rgba(0,0,0,0.98)]">
                     {(secondaryOccasion
@@ -5320,13 +5729,13 @@ const stripAndCompressImage = (file) =>
                     </p>
                   )}
 
-                  {xmasClock.isBefore && (
+                  {newYearClock.isBefore && (
                     <p className="text-[11px] italic font-serif text-[#FDE68A]/95 bg-[#050507]/45 border border-[#D4AF37]/30 rounded-xl px-3 py-2 my-3 [text-shadow:0_1px_6px_rgba(0,0,0,0.95)]">
                       “{isApologyCard(occasion, secondaryOccasion)
                         ? T.sorry_early_note
                         : secondaryOccasion
                         ? dualOccasionCopy(lang, occasion, secondaryOccasion).early
-                        : activeRelTheme.earlyExcitement}”
+                        : T.ny_early_note}”
                     </p>
                   )}
 
@@ -5382,7 +5791,7 @@ const stripAndCompressImage = (file) =>
                     key={occ.id}
                     type="button"
                     onClick={() => handleSelectOccasion(occ.id)}
-                    className={`px-3 py-1.5 rounded-lg text-xs border transition cursor-pointer touch-manipulation ${
+                    className={`${occ.id === 'new_year' ? 'ny-chip ' : ''}px-3 py-1.5 rounded-lg text-xs border transition cursor-pointer touch-manipulation ${
                       occasion === occ.id
                         ? 'bg-[#D4AF37] text-[#050507] border-[#D4AF37] font-semibold'
                         : 'bg-[#07080B] text-[#FAF6EE]/80 border-[#D4AF37]/25 hover:border-[#D4AF37]/60'
@@ -5557,11 +5966,43 @@ const stripAndCompressImage = (file) =>
                     type="text"
                     value={dedicationDate}
                     onChange={(e) => setDedicationDate(e.target.value)}
-                    placeholder="December 25, 2026"
+                    placeholder={T.date_placeholder}
                     className="w-full px-3 py-2 rounded-xl bg-[#07080B] border border-[#D4AF37]/25 text-base sm:text-sm text-[#FAF6EE] focus:outline-none focus:border-[#D4AF37]"
                   />
                 </div>
               </div>
+
+              {occasion === 'birthday' && (
+                <section className="mb-4 rounded-2xl border border-pink-300/25 bg-gradient-to-br from-pink-950/25 to-[#08090D] p-3.5 sm:p-4">
+
+
+
+                  <div className="mt-3">
+                    <BirthdayExperience
+                      config={birthdayConfig}
+                      recipientName={recipientName}
+                      senderName={senderName}
+                      onConfigChange={(patch) =>
+                        setBirthdayConfig((current) => ({ ...current, ...patch }))
+                      }
+                      onSurprisePhotoChange={setBirthdaySurprisePhotoFile}
+                      surprisePhotoPreview={birthdayPhotoPreviewUrl}
+                      photoBusy={birthdayPhotoBusy}
+                      photoError={birthdayPhotoError}
+                      voiceWishPreview={birthdayVoicePreviewUrl || birthdayConfig.voice_wish_url || ''}
+                      onVoiceWishChange={(blob) => {
+                        setBirthdayVoiceWishBlob(blob);
+                        setBirthdayVoiceError('');
+                        birthdayVoiceUploadTokenRef.current = '';
+                      }}
+                      voiceWishBusy={birthdayVoiceBusy}
+                      voiceWishError={birthdayVoiceError}
+                      locale={lang}
+                      compact
+                    />
+                  </div>
+                </section>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
                 <div>
@@ -5590,7 +6031,7 @@ const stripAndCompressImage = (file) =>
                       setMemoryNote(e.target.value);
                       setMemoryNoteEdited(true);
                     }}
-                    placeholder="e.g. Walking under the December lights..."
+                    placeholder={T.memory_placeholder}
                     className="w-full px-3 py-2 rounded-xl bg-[#07080B] border border-[#D4AF37]/25 text-base sm:text-sm text-[#FAF6EE] focus:outline-none focus:border-[#D4AF37]"
                   />
                 </div>
@@ -5599,7 +6040,7 @@ const stripAndCompressImage = (file) =>
               <div className="mb-3">
                 <label className="block text-[11px] text-[#FAF6EE]/65 mb-1.5 flex items-center gap-1">
                   <Music className="w-3 h-3 text-[#D4AF37]" />
-                  Spatial Christmas Symphony (Plays on Seal Break)
+                  {T.symphony_label}
                 </label>
                 <div className="grid grid-cols-3 gap-1.5">
                   {SYMPHONIES.map((sym) => (
@@ -5813,7 +6254,7 @@ const stripAndCompressImage = (file) =>
                 type="button"
                 disabled={processingPayment || processingLiveTest || mediaStagingBusy}
                 onClick={() => handleCashfreeCheckout(false)}
-                className="w-full py-3.5 px-5 rounded-xl bg-gradient-to-r from-[#FDE68A] via-[#D4AF37] to-[#B8860B] text-[#050507] font-bold text-sm tracking-wide flex items-center justify-center gap-2 shadow-[0_0_30px_rgba(212,175,55,0.3)] hover:brightness-105 transition cursor-pointer disabled:opacity-60 touch-manipulation"
+                className={`${occasion === 'new_year' ? 'ny-cta ' : ''}w-full py-3.5 px-5 rounded-xl bg-gradient-to-r from-[#FDE68A] via-[#D4AF37] to-[#B8860B] text-[#050507] font-bold text-sm tracking-wide flex items-center justify-center gap-2 shadow-[0_0_30px_rgba(212,175,55,0.3)] hover:brightness-105 transition cursor-pointer disabled:opacity-60 touch-manipulation`}
               >
                 {processingPayment ? (
                   <>
@@ -5878,14 +6319,14 @@ const stripAndCompressImage = (file) =>
               {
                 icon: Send,
                 num: '01',
-                title: 'Bespoke Christmas Invite',
-                desc: 'A rich, relationship-tailored invitation with an early-excitement note when sent before Dec 25 plus a verified vault key.',
+                title: T.ny_feature1_title,
+                desc: T.ny_feature1_desc,
               },
               {
                 icon: Sparkles,
                 num: '02',
-                title: 'Interactive Christmas Sky',
-                desc: 'Crystalline snowfall, relationship aurora waves, astrolabe star rings, fireworks, and a Make-a-Wish shooting star.',
+                title: T.ny_feature2_title,
+                desc: T.ny_feature2_desc,
               },
               {
                 icon: Volume2,
@@ -5926,7 +6367,7 @@ const stripAndCompressImage = (file) =>
                 val: 1000,
                 title: 'Sovereign Gold',
                 color: '#D4AF37',
-                perks: ['Christmas Snowfall & Bokeh', 'Embossed Gold Wax Seal', 'Solo Celesta Chimes', '24K QR Collector PNG'],
+                perks: [T.ny_perk_stardust, 'Embossed Gold Wax Seal', 'Solo Celesta Chimes', '24K QR Collector PNG'],
               },
               {
                 price: '$2,000',
@@ -5962,7 +6403,7 @@ const stripAndCompressImage = (file) =>
                     locked
                       ? 'border-[#D4AF37]/15 bg-[#07080B] opacity-60 cursor-not-allowed'
                       : tierInfo.name === t.title
-                        ? 'border-[#D4AF37] bg-[#12100A] shadow-[0_0_30px_rgba(212,175,55,0.15)]'
+                                                ? `border-[#D4AF37] bg-[#12100A] shadow-[0_0_30px_rgba(212,175,55,0.15)]${occasion === 'new_year' ? ' ny-tier-active' : ''}`
                         : 'border-[#D4AF37]/20 bg-[#090A0F] hover:border-[#D4AF37]/45 cursor-pointer'
                   }`}
                 >
@@ -6102,6 +6543,22 @@ const stripAndCompressImage = (file) =>
                       </div>
 
                       {item.reply && <p className="text-xs text-emerald-300">Recipient replied: {item.reply}</p>}
+                      {item.occasion === 'birthday' && (
+                        <p className="text-xs text-pink-200">
+                          {item.birthday_interaction?.bite_sent_at
+                            ? birthdayText(item.locale, 'sender_received')
+                            : item.birthday_interaction?.cake_cut_at
+                              ? birthdayText(item.locale, 'cake_cut')
+                              : item.birthday_interaction?.candles_blown_at
+                                ? birthdayText(item.locale, 'candles_blown')
+                              : birthdayText(item.locale, 'waiting_birthday')}
+                        </p>
+                      )}
+                      {item.occasion === 'birthday' && item.birthday_interaction?.bite_note && (
+                        <p className="text-xs italic text-[#FDE68A]">
+                          “{item.birthday_interaction.bite_note}”
+                        </p>
+                      )}
                       {(item.pre_reveal_mode || 'none') !== 'none' && (
                         <>
                           <span
@@ -6186,7 +6643,7 @@ const stripAndCompressImage = (file) =>
       {/* Interactive Unpaid Unboxing Preview Modal */}
       {previewUnboxingOpen && (
         <div
-          className="fixed inset-0 z-50 overflow-y-auto backdrop-blur-md flex items-start justify-center p-3 sm:p-4"
+          className="lux-keep fixed inset-0 z-50 overflow-y-auto backdrop-blur-md flex items-start justify-center p-3 sm:p-4"
           style={{
             background: `radial-gradient(circle at center, ${activeRelTheme.skyCenter}CC 0%, rgba(2,2,4,0.92) 100%)`,
           }}
@@ -6224,6 +6681,8 @@ const stripAndCompressImage = (file) =>
               <CelestialStageCanvas
                 tier={tierInfo.tier}
                 relationship={relationship}
+                occasionId={occasion}
+                skyTitle={T.sky_tap_hint}
                 recipientName={recipientName}
                 senderName={senderName}
                 burstTrigger={burstTrigger}
@@ -6251,7 +6710,7 @@ const stripAndCompressImage = (file) =>
                 <div className="relative z-10 max-w-md w-full rounded-2xl border border-[#D4AF37]/45 bg-[#0A0B0F]/34 backdrop-blur-[5px] p-5 sm:p-7">
                   <EtoileBrandLogo size={46} className="mx-auto mb-3" />
                   <p className="text-[10px] tracking-[0.2em] text-[#FDE68A] uppercase mb-1 [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]">
-                    {xmasClock.badgeText}
+                    {newYearClock.badgeText}
                   </p>
                   <h3 className="text-2xl sm:text-3xl font-serif text-[#FAF6EE] mb-1 [text-shadow:0_2px_12px_rgba(0,0,0,0.98)]">
                     {recipientName || 'Recipient'}
@@ -6262,9 +6721,9 @@ const stripAndCompressImage = (file) =>
                     </p>
                   )}
 
-                  {xmasClock.isBefore && (
+                  {newYearClock.isBefore && (
                     <p className="text-xs italic font-serif text-[#FDE68A] bg-[#050507]/45 border border-[#D4AF37]/30 rounded-xl px-3 py-2 mb-3">
-                      “{activeRelTheme.earlyExcitement}”
+                      “{T.ny_early_note}”
                     </p>
                   )}
 
@@ -6286,7 +6745,7 @@ const stripAndCompressImage = (file) =>
                     </div>
                   </button>
                   <p className="text-xs text-[#FAF6EE]/85 mt-2 [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]">
-                    Experience how {recipientName || 'your recipient'} unveils your early Christmas tribute.
+                    {T.test_seal_note.replace('{name}', recipientName || 'your recipient')}
                   </p>
                 </div>
                 )
@@ -6307,7 +6766,7 @@ const stripAndCompressImage = (file) =>
                   </div>
                   <EtoileBrandLogo size={36} className="mx-auto mb-2.5" />
                   <p className="text-[10px] tracking-[0.24em] text-[#FDE68A] uppercase mb-1 [text-shadow:0_2px_8px_rgba(0,0,0,0.95)]">
-                    {dedicationDate || 'December 25, 2026'} • {starAlignment || 'Lyra • Vega Zenith'}
+                    {dedicationDate || NEW_YEAR_DEFAULT_DATE} • {starAlignment || 'Lyra • Vega Zenith'}
                   </p>
                   <h3 className="text-2xl sm:text-3xl font-serif text-[#FAF6EE] mb-3 [text-shadow:0_2px_12px_rgba(0,0,0,0.98)]">
                     {(secondaryOccasion
@@ -6321,13 +6780,13 @@ const stripAndCompressImage = (file) =>
                       “{nickname}”
                     </p>
                   )}
-                  {xmasClock.isBefore && (
+                  {newYearClock.isBefore && (
                     <p className="text-xs italic font-serif text-[#FDE68A] bg-[#050507]/45 border border-[#D4AF37]/30 rounded-xl px-3 py-2 mb-3">
                       “{isApologyCard(occasion, secondaryOccasion)
                         ? T.sorry_early_note
                         : secondaryOccasion
                           ? dualOccasionCopy(lang, occasion, secondaryOccasion).early
-                          : activeRelTheme.earlyExcitement}”
+                          : T.ny_early_note}”
                     </p>
                   )}
                   <p className="text-sm sm:text-base font-serif italic text-[#FAF6EE] leading-relaxed mb-4 [text-shadow:0_2px_12px_rgba(0,0,0,0.98)]">
@@ -6346,6 +6805,20 @@ const stripAndCompressImage = (file) =>
                     onPause={resumeSymphonyAfterFilm}
                     onEnded={resumeSymphonyAfterFilm}
                   />
+                  {occasion === 'birthday' && (
+                    <div className="mb-5">
+                      <BirthdayExperience
+                        config={birthdayConfig}
+                        recipientName={recipientName}
+                        senderName={senderName}
+                        surprisePhotoPreview={birthdayPhotoPreviewUrl}
+                        voiceWishPreview={birthdayVoicePreviewUrl}
+                        previewMode
+                        locale={lang}
+                        compact
+                      />
+                    </div>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -6364,7 +6837,7 @@ const stripAndCompressImage = (file) =>
         </div>
       )}
 
-      {/* Post-Payment Rich Christmas Invitation & Share Modal */}
+      {/* Post-Payment Rich Invitation & Share Modal */}
       {settledData && (
         <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
           <div className="max-w-lg w-full max-h-[92dvh] overflow-y-auto rounded-3xl border border-[#D4AF37]/60 bg-[#0B0C11] p-6 sm:p-8 text-center shadow-[0_0_90px_rgba(212,175,55,0.28)] relative">
@@ -6387,7 +6860,7 @@ const stripAndCompressImage = (file) =>
             <p className="text-xs text-[#FAF6EE]/70 mb-4">
               {isApologyCard(occasion, secondaryOccasion)
                 ? secUi(lang).settledSorry
-                : xmasClock.isBefore
+                : newYearClock.isBefore
                 ? T.settled_pre
                 : T.settled_ready}
             </p>
@@ -6459,7 +6932,7 @@ const stripAndCompressImage = (file) =>
                 onClick={() =>
                   navigator
                     .share({
-                      title: `Étoile Privée — Christmas Monument for ${settledData.recipient_name}`,
+                      title: T.share_title.replace('{name}', settledData.recipient_name),
                       text: settledInvitationMessage,
                       url: settledData.share_url,
                     })
