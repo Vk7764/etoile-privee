@@ -681,6 +681,12 @@ def _read_secondary(primary: str, value) -> Optional[str]:
     return _clean_secondary(primary, value)
 
 
+def _has_birthday(primary, secondary) -> bool:
+    """Birthday features apply when Birthday is the primary OR the secondary occasion."""
+    p = _read_occasion(primary)
+    return p == "birthday" or _read_secondary(p, secondary) == "birthday"
+
+
 def combo_key(a: str, b: Optional[str]) -> str:
     if not b:
         return a
@@ -792,11 +798,11 @@ def create_tribute_order(payload: CreateOrderRequest):
     _clean_unlock(payload.unlock_at)
     primary_clean = _clean_occasion(payload.occasion)
     secondary_clean = _clean_secondary(primary_clean, payload.secondary_occasion)
-    if payload.birthday_config and primary_clean != "birthday":
+    if payload.birthday_config and not _has_birthday(primary_clean, secondary_clean):
         raise HTTPException(status_code=400, detail="Birthday settings can only be used for a birthday tribute.")
     birthday_config_json = (
         json.dumps((payload.birthday_config or BirthdayConfig()).dict(), ensure_ascii=False, separators=(",", ":"))
-        if primary_clean == "birthday"
+        if _has_birthday(primary_clean, secondary_clean)
         else None
     )
     _enforce_active_tier(payload.amount_usd)
@@ -1034,11 +1040,11 @@ def simulate_localhost_order(payload: CreateOrderRequest, request: Request):
 
     primary_clean = _clean_occasion(payload.occasion)
     secondary_clean = _clean_secondary(primary_clean, payload.secondary_occasion)
-    if payload.birthday_config and primary_clean != "birthday":
+    if payload.birthday_config and not _has_birthday(primary_clean, secondary_clean):
         raise HTTPException(status_code=400, detail="Birthday settings can only be used for a birthday tribute.")
     birthday_config_json = (
         json.dumps((payload.birthday_config or BirthdayConfig()).dict(), ensure_ascii=False, separators=(",", ":"))
-        if primary_clean == "birthday"
+        if _has_birthday(primary_clean, secondary_clean)
         else None
     )
     with db_session() as conn:
@@ -1144,7 +1150,7 @@ def get_verified_tribute(token: str):
             "birthday_interaction": None,
         }
 
-    birthday = row["occasion"] == "birthday"
+    birthday = _has_birthday(row["occasion"], row["secondary_occasion"])
     return {
         "verified": True,
         "token": row["token"],
@@ -1321,7 +1327,7 @@ def _get_birthday_interaction(token: str):
 @app.post("/api/tributes/{token}/birthday-action")
 def submit_birthday_action(token: str, payload: BirthdayActionRequest):
     with db_session() as conn:
-        select_sql = "SELECT status, occasion, unlock_at FROM tributes WHERE token = ?"
+        select_sql = "SELECT status, occasion, secondary_occasion, unlock_at FROM tributes WHERE token = ?"
         if USE_POSTGRES:
             row = db_fetchone(conn, select_sql + " FOR UPDATE", (token,))
         else:
@@ -1329,7 +1335,7 @@ def submit_birthday_action(token: str, payload: BirthdayActionRequest):
             row = db_fetchone(conn, select_sql, (token,))
         if not row or row["status"] != "VERIFIED":
             raise HTTPException(status_code=404, detail="Birthday tribute not found.")
-        if row["occasion"] != "birthday":
+        if not _has_birthday(row["occasion"], row["secondary_occasion"]):
             raise HTTPException(status_code=400, detail="This tribute does not have a birthday cake.")
         unlock = row["unlock_at"] or ""
         if unlock and _ist_today() < unlock:
@@ -2386,7 +2392,7 @@ def list_owner_tributes(key: str, response: Response):
         d["pre_reveal_status"] = d.get("pre_reveal_status") or "not_opened"
         d["photos"] = _parse_photos_json(d.get("photos_json"), d.get("photo_url"))
         d["birthday_config"] = (
-            _parse_birthday_config(d.get("birthday_config")) if d.get("occasion") == "birthday" else None
+            _parse_birthday_config(d.get("birthday_config")) if _has_birthday(d.get("occasion"), d.get("secondary_occasion")) else None
         )
         d.pop("photos_json", None)
         d.pop("video_public_id", None)
@@ -2400,7 +2406,7 @@ def list_owner_tributes(key: str, response: Response):
                 it["reply"] = r["choice"] if r else None
                 it["reply_at"] = r["created_at"] if r else None
                 it["birthday_interaction"] = (
-                    _get_birthday_interaction(it["token"]) if it.get("occasion") == "birthday" else None
+                    _get_birthday_interaction(it["token"]) if _has_birthday(it.get("occasion"), it.get("secondary_occasion")) else None
                 )
     return {"items": items}
 
@@ -2629,7 +2635,7 @@ def _best_effort_cloudinary_destroy(public_id, resource_type):
 
 def _locked_owned_media_row(conn, token, key):
     sql = """
-        SELECT token, status, owner_hash, occasion, birthday_config, photo_url, audio_url, photos_json,
+        SELECT token, status, owner_hash, occasion, secondary_occasion, birthday_config, photo_url, audio_url, photos_json,
                video_url, video_public_id, video_duration
         FROM tributes WHERE token = ?
     """
@@ -2847,7 +2853,7 @@ def save_birthday_photo(token: str, payload: BirthdayPhotoSaveRequest):
     old_public_id = None
     with db_session() as conn:
         row = _locked_owned_media_row(conn, token, payload.key)
-        if row["occasion"] != "birthday":
+        if not _has_birthday(row["occasion"], row["secondary_occasion"]):
             raise HTTPException(status_code=400, detail="This tribute does not have a birthday surprise.")
         config = _parse_birthday_config(row["birthday_config"])
         old_public_id = config.get("surprise_photo_public_id")
@@ -2873,7 +2879,7 @@ def delete_birthday_photo(token: str, payload: MediaKeyRequest):
     old_public_id = None
     with db_session() as conn:
         row = _locked_owned_media_row(conn, token, payload.key)
-        if row["occasion"] != "birthday":
+        if not _has_birthday(row["occasion"], row["secondary_occasion"]):
             raise HTTPException(status_code=400, detail="This tribute does not have a birthday surprise.")
         config = _parse_birthday_config(row["birthday_config"])
         old_public_id = config.get("surprise_photo_public_id")
@@ -2928,7 +2934,7 @@ def save_birthday_voice(token: str, payload: BirthdayVoiceSaveRequest):
     old_public_id = None
     with db_session() as conn:
         row = _locked_owned_media_row(conn, token, payload.key)
-        if row["occasion"] != "birthday":
+        if not _has_birthday(row["occasion"], row["secondary_occasion"]):
             raise HTTPException(status_code=400, detail="This tribute does not have a birthday surprise.")
         config = _parse_birthday_config(row["birthday_config"])
         old_public_id = config.get("voice_wish_public_id")
@@ -2953,7 +2959,7 @@ def delete_birthday_voice(token: str, payload: MediaKeyRequest):
     old_public_id = None
     with db_session() as conn:
         row = _locked_owned_media_row(conn, token, payload.key)
-        if row["occasion"] != "birthday":
+        if not _has_birthday(row["occasion"], row["secondary_occasion"]):
             raise HTTPException(status_code=400, detail="This tribute does not have a birthday surprise.")
         config = _parse_birthday_config(row["birthday_config"])
         old_public_id = config.get("voice_wish_public_id")

@@ -2174,6 +2174,10 @@ function NewYearHero({ clock, T }) {
   );
 }
 
+// Birthday features are active when Birthday is the primary OR the secondary occasion.
+const hasBirthdayOccasion = (primary, secondary) =>
+  primary === 'birthday' || secondary === 'birthday';
+
 export default function App() {
   const { tributeToken, callbackOrderId } = useMemo(() => {
     const params = new URLSearchParams(window.location.search);
@@ -2545,8 +2549,8 @@ export default function App() {
     const items = data.items.map((it) => ({
       ...it,
       message: normalizeMessageQuotes(it.message),
-      birthday_config: it.occasion === 'birthday' ? normalizeBirthdayConfig(it.birthday_config) : null,
-      birthday_interaction: it.occasion === 'birthday'
+      birthday_config: hasBirthdayOccasion(it.occasion, it.secondary_occasion) ? normalizeBirthdayConfig(it.birthday_config) : null,
+      birthday_interaction: hasBirthdayOccasion(it.occasion, it.secondary_occasion)
         ? {
             candles_blown_at: null,
             cake_cut_at: null,
@@ -2745,8 +2749,8 @@ export default function App() {
             ...data,
             message: normalizeMessageQuotes(data.message),
             birthday_config:
-              data.occasion === 'birthday' ? normalizeBirthdayConfig(data.birthday_config) : null,
-            birthday_interaction: data.occasion === 'birthday'
+              hasBirthdayOccasion(data.occasion, data.secondary_occasion) ? normalizeBirthdayConfig(data.birthday_config) : null,
+            birthday_interaction: hasBirthdayOccasion(data.occasion, data.secondary_occasion)
               ? {
                   candles_blown_at: null,
                   cake_cut_at: null,
@@ -3327,7 +3331,7 @@ export default function App() {
         show_amount: showAmount,
         occasion,
         secondary_occasion: secondaryOccasion || null,
-        birthday_config: occasion === 'birthday'
+        birthday_config: hasBirthdayOccasion(occasion, secondaryOccasion)
           ? normalizeBirthdayConfig(verifyData.birthday_config || birthdayConfig)
           : null,
         birthday_interaction: {
@@ -3453,7 +3457,7 @@ export default function App() {
           locale: lang,
           pre_reveal_mode: isApologyCard(occasion, secondaryOccasion) ? 'none' : preRevealMode,
           unlock_at: unlockDate,
-          birthday_config: occasion === 'birthday' ? normalizeBirthdayConfig(birthdayConfig) : undefined,
+          birthday_config: hasBirthdayOccasion(occasion, secondaryOccasion) ? normalizeBirthdayConfig(birthdayConfig) : undefined,
           owner_key: getOwnerKey(),
           client_request_id: clientRequestId,
       };
@@ -3639,7 +3643,7 @@ export default function App() {
           occasion,
           secondary_occasion: secondaryOccasion || '',
           unlock_at: unlockDate,
-          birthday_config: occasion === 'birthday' ? normalizeBirthdayConfig(birthdayConfig) : undefined,
+          birthday_config: hasBirthdayOccasion(occasion, secondaryOccasion) ? normalizeBirthdayConfig(birthdayConfig) : undefined,
           owner_key: getOwnerKey(),
         }),
       });
@@ -3973,7 +3977,7 @@ const stripAndCompressImage = (file) =>
   useEffect(() => {
    const token = settledData?.token;
    const file = birthdaySurprisePhotoFile;
-   if (!token || settledData?.occasion !== 'birthday' || !file || birthdayPhotoUploadTokenRef.current === token) {
+   if (!token || !hasBirthdayOccasion(settledData?.occasion, settledData?.secondary_occasion) || !file || birthdayPhotoUploadTokenRef.current === token) {
      return undefined;
    }
    birthdayPhotoUploadTokenRef.current = token;
@@ -4004,7 +4008,7 @@ const stripAndCompressImage = (file) =>
   useEffect(() => {
     const token = settledData?.token;
     const blob = birthdayVoiceWishBlob;
-    if (!token || settledData?.occasion !== 'birthday' || !blob || birthdayVoiceUploadTokenRef.current === token) {
+    if (!token || !hasBirthdayOccasion(settledData?.occasion, settledData?.secondary_occasion) || !blob || birthdayVoiceUploadTokenRef.current === token) {
       return undefined;
     }
     birthdayVoiceUploadTokenRef.current = token;
@@ -5149,7 +5153,7 @@ const stripAndCompressImage = (file) =>
     const sliceInteraction = verifiedTribute.birthday_interaction;
     const sliceLinkOpened = new URLSearchParams(window.location.search).get('slice') === '1';
     if (
-      verifiedTribute.occasion === 'birthday' &&
+      hasBirthdayOccasion(verifiedTribute.occasion, verifiedTribute.secondary_occasion) &&
       sliceInteraction?.bite_sent_at &&
       !sliceCardDismissed &&
       (sliceLinkOpened || recipientViewMode === 'sender')
@@ -5474,7 +5478,7 @@ const stripAndCompressImage = (file) =>
             </div>
           )}
 
-          {verifiedTribute.occasion === 'birthday' && (
+          {hasBirthdayOccasion(verifiedTribute.occasion, verifiedTribute.secondary_occasion) && (
             <div className="mt-7">
               <BirthdayExperience
                 config={verifiedTribute.birthday_config}
@@ -5972,7 +5976,7 @@ const stripAndCompressImage = (file) =>
                 </div>
               </div>
 
-              {occasion === 'birthday' && (
+              {hasBirthdayOccasion(occasion, secondaryOccasion) && (
                 <section className="mb-4 rounded-2xl border border-pink-300/25 bg-gradient-to-br from-pink-950/25 to-[#08090D] p-3.5 sm:p-4">
 
 
@@ -6543,7 +6547,7 @@ const stripAndCompressImage = (file) =>
                       </div>
 
                       {item.reply && <p className="text-xs text-emerald-300">Recipient replied: {item.reply}</p>}
-                      {item.occasion === 'birthday' && (
+                      {hasBirthdayOccasion(item.occasion, item.secondary_occasion) && (
                         <p className="text-xs text-pink-200">
                           {item.birthday_interaction?.bite_sent_at
                             ? birthdayText(item.locale, 'sender_received')
@@ -6554,7 +6558,7 @@ const stripAndCompressImage = (file) =>
                               : birthdayText(item.locale, 'waiting_birthday')}
                         </p>
                       )}
-                      {item.occasion === 'birthday' && item.birthday_interaction?.bite_note && (
+                      {hasBirthdayOccasion(item.occasion, item.secondary_occasion) && item.birthday_interaction?.bite_note && (
                         <p className="text-xs italic text-[#FDE68A]">
                           “{item.birthday_interaction.bite_note}”
                         </p>
@@ -6805,7 +6809,7 @@ const stripAndCompressImage = (file) =>
                     onPause={resumeSymphonyAfterFilm}
                     onEnded={resumeSymphonyAfterFilm}
                   />
-                  {occasion === 'birthday' && (
+                  {hasBirthdayOccasion(occasion, secondaryOccasion) && (
                     <div className="mb-5">
                       <BirthdayExperience
                         config={birthdayConfig}
