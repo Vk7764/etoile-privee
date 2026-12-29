@@ -35,6 +35,7 @@ from cloudinary_media import (
     get_cloudinary_video_duration,
     normalize_cloudinary_public_id,
 )
+from birthday import advance_birthday_interaction
 
 load_dotenv()
 
@@ -232,7 +233,7 @@ CREATE TABLE IF NOT EXISTS tributes (
     sender_name TEXT NOT NULL,
     relationship TEXT NOT NULL,
     nickname TEXT,
-    dedication_date TEXT DEFAULT 'December 25, 2026',
+    dedication_date TEXT DEFAULT 'January 1, 2027',
     star_alignment TEXT DEFAULT 'Lyra • Vega Zenith',
     symphony_id TEXT DEFAULT 'celesta',
     memory_note TEXT DEFAULT '',
@@ -248,12 +249,13 @@ CREATE TABLE IF NOT EXISTS tributes (
     created_at TEXT NOT NULL,
     verified_at TEXT,
     owner_hash TEXT,
-    occasion TEXT NOT NULL DEFAULT 'christmas',
+    occasion TEXT NOT NULL DEFAULT 'new_year',
     locale TEXT NOT NULL DEFAULT 'en',
     unlock_at TEXT,
     photo_url TEXT,
     audio_url TEXT,
     secondary_occasion TEXT,
+    birthday_config TEXT,
     photos_json TEXT,
     video_url TEXT,
     video_public_id TEXT,
@@ -283,6 +285,15 @@ CREATE TABLE IF NOT EXISTS tribute_replies (
 )
 """
 
+BIRTHDAY_INTERACTIONS_TABLE_SQL = """
+CREATE TABLE IF NOT EXISTS birthday_interactions (
+    token TEXT PRIMARY KEY,
+    candles_blown_at TEXT,
+    cake_cut_at TEXT,
+    bite_sent_at TEXT
+)
+"""
+
 # Server par canonical (English) label store hote hain, taaki frontend ki language se fark na pade
 REPLY_OPTIONS = {
     "Crush (Bold Confession)": ["Yes", "Not yet"],
@@ -297,12 +308,15 @@ def init_db():
             db_execute(conn, CREATE_TRIBUTES_SQL)
             db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS owner_hash TEXT")
             db_execute(conn, "CREATE INDEX IF NOT EXISTS idx_tributes_owner_hash ON tributes(owner_hash)")
-            db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS occasion TEXT NOT NULL DEFAULT 'christmas'")
+            db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS occasion TEXT NOT NULL DEFAULT 'new_year'")
+            # New rows default to New Year; existing rows are never rewritten (legacy values are mapped on read).
+            db_execute(conn, "ALTER TABLE tributes ALTER COLUMN occasion SET DEFAULT 'new_year'")
             db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS locale TEXT NOT NULL DEFAULT 'en'")
             db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS unlock_at TEXT")
             db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS photo_url TEXT")
             db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS audio_url TEXT")
             db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS secondary_occasion TEXT")
+            db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS birthday_config TEXT")
             db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS photos_json TEXT")
             db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS video_url TEXT")
             db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS video_public_id TEXT")
@@ -313,6 +327,15 @@ def init_db():
             db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS pre_reveal_opened_at TEXT")
             db_execute(conn, "ALTER TABLE tributes ADD COLUMN IF NOT EXISTS pre_reveal_updated_at TEXT")
             db_execute(conn, REPLIES_TABLE_SQL)
+            db_execute(conn, BIRTHDAY_INTERACTIONS_TABLE_SQL)
+            db_execute(
+                conn,
+                "ALTER TABLE birthday_interactions ADD COLUMN IF NOT EXISTS candles_blown_at TEXT",
+            )
+            db_execute(
+                conn,
+                "ALTER TABLE birthday_interactions ADD COLUMN IF NOT EXISTS bite_note TEXT",
+            )
             db_execute(conn, IDEMPOTENCY_TABLE_SQL)
         return
 
@@ -350,6 +373,7 @@ def init_db():
             "photo_url",
             "audio_url",
             "secondary_occasion",
+            "birthday_config",
             "photos_json",
             "video_url",
             "video_public_id",
@@ -382,7 +406,7 @@ def init_db():
 
         existing_cols = {row["name"] for row in cols_info}
         migrations = [
-            ("dedication_date", "TEXT DEFAULT 'December 25, 2026'"),
+            ("dedication_date", "TEXT DEFAULT 'January 1, 2027'"),
             ("star_alignment", "TEXT DEFAULT 'Lyra • Vega Zenith'"),
             ("symphony_id", "TEXT DEFAULT 'celesta'"),
             ("memory_note", "TEXT DEFAULT ''"),
@@ -394,12 +418,13 @@ def init_db():
             ("razorpay_payment_id", "TEXT"),
             ("verified_at", "TEXT"),
             ("owner_hash", "TEXT"),
-            ("occasion", "TEXT NOT NULL DEFAULT 'christmas'"),
+            ("occasion", "TEXT NOT NULL DEFAULT 'new_year'"),
             ("locale", "TEXT NOT NULL DEFAULT 'en'"),
             ("unlock_at", "TEXT"),
             ("photo_url", "TEXT"),
             ("audio_url", "TEXT"),
             ("secondary_occasion", "TEXT"),
+            ("birthday_config", "TEXT"),
             ("photos_json", "TEXT"),
             ("video_url", "TEXT"),
             ("video_public_id", "TEXT"),
@@ -411,6 +436,14 @@ def init_db():
             ("pre_reveal_updated_at", "TEXT"),
         ]
         conn.execute(REPLIES_TABLE_SQL)
+        conn.execute(BIRTHDAY_INTERACTIONS_TABLE_SQL)
+        birthday_interaction_cols = {
+            row["name"] for row in conn.execute("PRAGMA table_info(birthday_interactions)").fetchall()
+        }
+        if "candles_blown_at" not in birthday_interaction_cols:
+            conn.execute("ALTER TABLE birthday_interactions ADD COLUMN candles_blown_at TEXT")
+        if "bite_note" not in birthday_interaction_cols:
+            conn.execute("ALTER TABLE birthday_interactions ADD COLUMN bite_note TEXT")
         conn.execute(IDEMPOTENCY_TABLE_SQL)
         for col_name, col_def in migrations:
             if col_name not in existing_cols:
@@ -430,12 +463,49 @@ for _attempt in range(4):
         _time.sleep(3)
 
 
+class HatTransform(BaseModel):
+    x: float = Field(default=50.0, ge=0, le=100)
+    y: float = Field(default=16.0, ge=0, le=100)
+    scale: float = Field(default=1.0, ge=0.5, le=2.0)
+    rotate: float = Field(default=0.0, ge=-45, le=45)
+
+
+class BirthdayConfig(BaseModel):
+    photo_decoration: Literal["party_hat", "crown", "none"] = "none"
+    cake_style: Literal[
+        "classic", "chocolate", "berry", "red_velvet", "ferrero_rocher", "caramel",
+        "black_forest", "cheesecake", "strawberry_shortcake", "tiramisu",
+        "mango_passion", "oreo",
+    ] = "classic"
+    candle_style: Literal[
+        "gold", "colorful", "sparkler", "rose_gold", "pearl", "pastel",
+        "champagne", "neon_party", "vintage_brass", "crimson_velvet",
+        "star_topper", "crystal_silver",
+    ] = "colorful"
+    candle_count: int = Field(default=5, ge=1, le=12)
+    cake_name: str = Field(default="", max_length=40)
+    inscription_style: Literal["script", "print", "embossed"] = "script"
+    song_id: Literal[
+        "family_chorus", "kids_choir", "starlight", "joyful", "soft", "royal", "jazz", "lullaby",
+    ] = "starlight"
+    hat_transform: HatTransform = Field(default_factory=HatTransform)
+    surprise_photo_url: Optional[str] = Field(default=None, max_length=800)
+    surprise_photo_public_id: Optional[str] = Field(default=None, max_length=180)
+    voice_wish_url: Optional[str] = Field(default=None, max_length=800)
+    voice_wish_public_id: Optional[str] = Field(default=None, max_length=180)
+
+
+class BirthdayActionRequest(BaseModel):
+    action: Literal["blow_candles", "cut_cake", "send_bite"]
+    note: Optional[str] = Field(default=None, max_length=240)
+
+
 class CreateOrderRequest(BaseModel):
     recipient_name: str = Field(..., min_length=1, max_length=120)
     sender_name: str = Field(..., min_length=1, max_length=120)
     relationship: str = Field(..., min_length=1, max_length=80)
     nickname: Optional[str] = Field(default="", max_length=120)
-    dedication_date: Optional[str] = Field(default="December 25, 2026", max_length=80)
+    dedication_date: Optional[str] = Field(default="January 1, 2027", max_length=80)
     star_alignment: Optional[str] = Field(default="Lyra • Vega Zenith", max_length=100)
     symphony_id: Optional[str] = Field(default="celesta", max_length=40)
     memory_note: Optional[str] = Field(default="", max_length=300)
@@ -444,12 +514,13 @@ class CreateOrderRequest(BaseModel):
     show_amount: bool = True
     is_live_test: bool = False
     owner_key: str = Field(..., min_length=16, max_length=120)
-    occasion: Optional[str] = Field(default="christmas", max_length=40)
+    occasion: Optional[str] = Field(default="new_year", max_length=40)
     client_request_id: Optional[str] = Field(default="", max_length=64)
     secondary_occasion: Optional[str] = Field(default="", max_length=40)
     locale: Optional[str] = Field(default="en", max_length=12)
     unlock_at: Optional[str] = Field(default="", max_length=10)
     pre_reveal_mode: Literal["none", "cute", "minimal"] = "none"
+    birthday_config: Optional[BirthdayConfig] = None
 
 
 class PreRevealAnswer(BaseModel):
@@ -471,6 +542,10 @@ class MediaKeyRequest(BaseModel):
 class PhotoUploadRequest(MediaKeyRequest):
     public_id: str = Field(..., min_length=20, max_length=180)
     caption: str = Field(default="", max_length=120)
+
+
+class BirthdayPhotoSaveRequest(MediaKeyRequest):
+    public_id: str = Field(..., min_length=20, max_length=180)
 
 
 class PhotoItemUpdate(BaseModel):
@@ -517,6 +592,20 @@ def _parse_photos_json(value, legacy_photo_url=None):
     return photos
 
 
+def _parse_birthday_config(value):
+    defaults = BirthdayConfig().dict()
+    if not value:
+        return defaults
+    try:
+        parsed = json.loads(value)
+        if not isinstance(parsed, dict):
+            raise ValueError("Birthday configuration must be an object.")
+        return BirthdayConfig(**parsed).dict()
+    except (TypeError, ValueError, json.JSONDecodeError) as exc:
+        LOGGER.warning("Invalid stored birthday configuration: %s", exc)
+        return defaults
+
+
 def _ist_today() -> str:
     from datetime import timedelta
     return datetime.now(timezone(timedelta(hours=5, minutes=30))).date().isoformat()
@@ -555,21 +644,41 @@ def _parse_pre_reveal_responses(value):
 
 
 ALLOWED_OCCASIONS = {
-    "christmas", "birthday", "anniversary", "diwali", "eid",
+    "birthday", "anniversary", "diwali", "eid",
     "new_year", "sorry", "miss_you", "thank_you",
 }
+DEFAULT_OCCASION = "new_year"
+
+# Tributes created before the New Year 2027 launch may still be stored with the retired
+# occasion id. Those rows stay readable: the old id is mapped to the current flagship
+# occasion on read, and a stale client that still sends it is normalised the same way.
+# Nothing in the database is rewritten.
+LEGACY_OCCASION_ALIASES = {"christmas": DEFAULT_OCCASION}
 
 
 def _clean_occasion(value: Optional[str]) -> str:
-    v = (value or "christmas").strip().lower()
-    return v if v in ALLOWED_OCCASIONS else "christmas"
+    v = (value or DEFAULT_OCCASION).strip().lower()
+    v = LEGACY_OCCASION_ALIASES.get(v, v)
+    return v if v in ALLOWED_OCCASIONS else DEFAULT_OCCASION
 
 
 def _clean_secondary(primary: str, value: Optional[str]) -> Optional[str]:
     v = (value or "").strip().lower()
+    v = LEGACY_OCCASION_ALIASES.get(v, v)
     if not v or v == primary:
         return None
     return v if v in ALLOWED_OCCASIONS else None
+
+
+def _read_occasion(value) -> str:
+    """Occasion for a row read back from the DB. Never raises, never returns an unknown id."""
+    return _clean_occasion(value if isinstance(value, str) else None)
+
+
+def _read_secondary(primary: str, value) -> Optional[str]:
+    if not value or not isinstance(value, str):
+        return None
+    return _clean_secondary(primary, value)
 
 
 def combo_key(a: str, b: Optional[str]) -> str:
@@ -681,6 +790,15 @@ def get_gateway_config():
 @app.post("/api/tributes/create-order")
 def create_tribute_order(payload: CreateOrderRequest):
     _clean_unlock(payload.unlock_at)
+    primary_clean = _clean_occasion(payload.occasion)
+    secondary_clean = _clean_secondary(primary_clean, payload.secondary_occasion)
+    if payload.birthday_config and primary_clean != "birthday":
+        raise HTTPException(status_code=400, detail="Birthday settings can only be used for a birthday tribute.")
+    birthday_config_json = (
+        json.dumps((payload.birthday_config or BirthdayConfig()).dict(), ensure_ascii=False, separators=(",", ":"))
+        if primary_clean == "birthday"
+        else None
+    )
     _enforce_active_tier(payload.amount_usd)
 
     req_id = (payload.client_request_id or "").strip()
@@ -792,7 +910,7 @@ def create_tribute_order(payload: CreateOrderRequest):
                     payload.pre_reveal_mode,
                     _owner_hash(payload.owner_key),
                     payload.nickname or "",
-                    payload.dedication_date or "December 25, 2026",
+                    payload.dedication_date or "January 1, 2027",
                     payload.star_alignment or "Lyra • Vega Zenith",
                     payload.symphony_id or "celesta",
                     payload.memory_note or "",
@@ -806,13 +924,11 @@ def create_tribute_order(payload: CreateOrderRequest):
                     datetime.now(timezone.utc).isoformat(),
                 ),
             )
-        primary_clean = _clean_occasion(payload.occasion)
-        secondary_clean = _clean_secondary(primary_clean, payload.secondary_occasion)
         with db_session() as conn:
             db_execute(
                 conn,
-                "UPDATE tributes SET occasion = ?, secondary_occasion = ? WHERE token = ?",
-                (primary_clean, secondary_clean, token),
+                "UPDATE tributes SET occasion = ?, secondary_occasion = ?, birthday_config = ? WHERE token = ?",
+                (primary_clean, secondary_clean, birthday_config_json, token),
             )
             if req_id:
                 db_execute(
@@ -916,6 +1032,15 @@ def simulate_localhost_order(payload: CreateOrderRequest, request: Request):
     serial_id = f"EP-SIM-{uuid.uuid4().hex[:4].upper()}"
     now_iso = datetime.now(timezone.utc).isoformat()
 
+    primary_clean = _clean_occasion(payload.occasion)
+    secondary_clean = _clean_secondary(primary_clean, payload.secondary_occasion)
+    if payload.birthday_config and primary_clean != "birthday":
+        raise HTTPException(status_code=400, detail="Birthday settings can only be used for a birthday tribute.")
+    birthday_config_json = (
+        json.dumps((payload.birthday_config or BirthdayConfig()).dict(), ensure_ascii=False, separators=(",", ":"))
+        if primary_clean == "birthday"
+        else None
+    )
     with db_session() as conn:
         db_execute(
             conn,
@@ -938,7 +1063,7 @@ def simulate_localhost_order(payload: CreateOrderRequest, request: Request):
                 _clean_locale(payload.locale),
                 _owner_hash(payload.owner_key),
                 payload.nickname or "",
-                payload.dedication_date or "December 25, 2026",
+                payload.dedication_date or "January 1, 2027",
                 payload.star_alignment or "Lyra • Vega Zenith",
                 payload.symphony_id or "celesta",
                 payload.memory_note or "",
@@ -951,6 +1076,17 @@ def simulate_localhost_order(payload: CreateOrderRequest, request: Request):
                 f"sim_pay_{token[:12]}",
                 now_iso,
                 now_iso,
+            ),
+        )
+        db_execute(
+            conn,
+            "UPDATE tributes SET occasion = ?, secondary_occasion = ?, birthday_config = ?, unlock_at = ? WHERE token = ?",
+            (
+                primary_clean,
+                secondary_clean,
+                birthday_config_json,
+                _clean_unlock(payload.unlock_at),
+                token,
             ),
         )
 
@@ -984,8 +1120,8 @@ def get_verified_tribute(token: str):
             "recipient_name": row["recipient_name"],
             "sender_name": row["sender_name"],
             "relationship": row["relationship"],
-            "occasion": row["occasion"] or "christmas",
-            "secondary_occasion": row["secondary_occasion"] or None,
+            "occasion": _read_occasion(row["occasion"]),
+            "secondary_occasion": _read_secondary(_read_occasion(row["occasion"]), row["secondary_occasion"]),
             "locale": row["locale"] or "en",
             "pre_reveal_mode": row["pre_reveal_mode"] or "none",
             "pre_reveal_responses": _parse_pre_reveal_responses(row["pre_reveal_responses"]),
@@ -1004,8 +1140,11 @@ def get_verified_tribute(token: str):
             "dedication_date": "",
             "star_alignment": "",
             "symphony_id": row["symphony_id"] or "celesta",
+            "birthday_config": None,
+            "birthday_interaction": None,
         }
 
+    birthday = row["occasion"] == "birthday"
     return {
         "verified": True,
         "token": row["token"],
@@ -1014,12 +1153,14 @@ def get_verified_tribute(token: str):
         "sender_name": row["sender_name"],
         "relationship": row["relationship"],
         "nickname": row["nickname"],
-        "dedication_date": row["dedication_date"] or "December 25, 2026",
+        "dedication_date": row["dedication_date"] or "January 1, 2027",
         "star_alignment": row["star_alignment"] or "Lyra • Vega Zenith",
         "symphony_id": row["symphony_id"] or "celesta",
         "memory_note": row["memory_note"],
         "photo_url": row["photo_url"] or None,
         "photos": _parse_photos_json(row["photos_json"], row["photo_url"]),
+        "birthday_config": _parse_birthday_config(row["birthday_config"]) if birthday else None,
+        "birthday_interaction": _get_birthday_interaction(row["token"]) if birthday else None,
         "video_url": row["video_url"] or None,
         "video_duration": row["video_duration"],
         "audio_url": row["audio_url"] or None,
@@ -1027,8 +1168,8 @@ def get_verified_tribute(token: str):
         "message": row["message"],
         "amount_usd": row["amount_usd"],
         "show_amount": bool(row["show_amount"]),
-        "occasion": row["occasion"] or "christmas",
-        "secondary_occasion": row["secondary_occasion"] or None,
+        "occasion": _read_occasion(row["occasion"]),
+        "secondary_occasion": _read_secondary(_read_occasion(row["occasion"]), row["secondary_occasion"]),
         "locale": row["locale"] or "en",
         "pre_reveal_mode": row["pre_reveal_mode"] or "none",
         "pre_reveal_responses": _parse_pre_reveal_responses(row["pre_reveal_responses"]),
@@ -1162,6 +1303,78 @@ def _get_reply(token: str):
     return row["choice"] if row else None
 
 
+def _get_birthday_interaction(token: str):
+    with db_session() as conn:
+        row = db_fetchone(
+            conn,
+            "SELECT candles_blown_at, cake_cut_at, bite_sent_at, bite_note FROM birthday_interactions WHERE token = ?",
+            (token,),
+        )
+    return {
+        "candles_blown_at": row["candles_blown_at"] if row else None,
+        "cake_cut_at": row["cake_cut_at"] if row else None,
+        "bite_sent_at": row["bite_sent_at"] if row else None,
+        "bite_note": row["bite_note"] if row else None,
+    }
+
+
+@app.post("/api/tributes/{token}/birthday-action")
+def submit_birthday_action(token: str, payload: BirthdayActionRequest):
+    with db_session() as conn:
+        select_sql = "SELECT status, occasion, unlock_at FROM tributes WHERE token = ?"
+        if USE_POSTGRES:
+            row = db_fetchone(conn, select_sql + " FOR UPDATE", (token,))
+        else:
+            conn.execute("BEGIN IMMEDIATE")
+            row = db_fetchone(conn, select_sql, (token,))
+        if not row or row["status"] != "VERIFIED":
+            raise HTTPException(status_code=404, detail="Birthday tribute not found.")
+        if row["occasion"] != "birthday":
+            raise HTTPException(status_code=400, detail="This tribute does not have a birthday cake.")
+        unlock = row["unlock_at"] or ""
+        if unlock and _ist_today() < unlock:
+            raise HTTPException(status_code=403, detail="This tribute is still sealed.")
+
+        interaction = db_fetchone(
+            conn,
+            "SELECT candles_blown_at, cake_cut_at, bite_sent_at, bite_note FROM birthday_interactions WHERE token = ?",
+            (token,),
+        )
+        now = datetime.now(timezone.utc).isoformat()
+        current = dict(interaction) if interaction else None
+        try:
+            next_interaction = advance_birthday_interaction(
+                current, payload.action, now, payload.note
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+        db_execute(
+            conn,
+            """
+            INSERT INTO birthday_interactions (token, candles_blown_at, cake_cut_at, bite_sent_at, bite_note)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(token) DO UPDATE SET
+                candles_blown_at = excluded.candles_blown_at,
+                cake_cut_at = excluded.cake_cut_at,
+                bite_sent_at = excluded.bite_sent_at,
+                bite_note = excluded.bite_note
+            """,
+            (
+                token,
+                next_interaction["candles_blown_at"],
+                next_interaction["cake_cut_at"],
+                next_interaction["bite_sent_at"],
+                next_interaction.get("bite_note"),
+            ),
+        )
+
+    return {
+        "ok": True,
+        "birthday_interaction": next_interaction,
+    }
+
+
 class ReplyRequest(BaseModel):
     choice_index: int = Field(..., ge=0, le=1)
 
@@ -1191,7 +1404,7 @@ def submit_reply(token: str, payload: ReplyRequest):
 
 
 class ComposeRequest(BaseModel):
-    occasion: str = Field(default="christmas", max_length=40)
+    occasion: str = Field(default="new_year", max_length=40)
     relationship: str = Field(..., min_length=1, max_length=80)
     recipient_name: str = Field(default="", max_length=120)
     sender_name: str = Field(default="", max_length=120)
@@ -1221,7 +1434,7 @@ COMPOSE_RELATIONSHIP_TONE = {
 def _compose_prompt(p: "ComposeRequest") -> str:
     lang = COMPOSE_LANGUAGE.get(_clean_locale(p.locale), "English")
     tone = COMPOSE_RELATIONSHIP_TONE.get(p.relationship, "a sincere, caring person")
-    return f"""Write {p.count} distinct heartfelt tribute letters for the occasion "{p.occasion}".
+    return f"""Write {p.count} distinct heartfelt tribute letters for the occasion "{_clean_occasion(p.occasion)}".
 
 Language: {lang}. Write every letter fully in this language. Do not translate into English.
 Voice: {tone}.
@@ -1405,7 +1618,7 @@ _BANNED_RE = re.compile(
 
 
 class ComposeV2Request(BaseModel):
-    occasion: str = Field(default="christmas", max_length=40)
+    occasion: str = Field(default="new_year", max_length=40)
     relationship: str = Field(..., min_length=1, max_length=80)
     recipient_name: str = Field(default="", max_length=120)
     sender_name: str = Field(default="", max_length=120)
@@ -1578,7 +1791,7 @@ def _v2_user_prompt(p: "ComposeV2Request", locale: str) -> str:
         ]
     return (
         f"Language: {COMPOSE_V2_LANG.get(locale, 'English')}.\n"
-        f"Occasion: {p.occasion}.\n"
+        f"Occasion: {_clean_occasion(p.occasion)}.\n"
         f"Relationship and requested voice: {tone}.\n"
         f"Recipient name: {_clean_text(p.recipient_name, 120) or 'not given'}.\n"
         f"Sender name: {_clean_text(p.sender_name, 120) or 'not given'}.\n"
@@ -2038,7 +2251,7 @@ def _pool_for_combo(locale: str, primary: str, secondary: str, relationship: str
 
 def _compose_v2_fallback_status(p: "ComposeV2Request"):
     locale = _clean_locale(p.locale)
-    primary = p.occasion or "christmas"
+    primary = _clean_occasion(p.occasion)
     secondary = _clean_secondary(primary, p.secondary_occasion) or ""
     pool, status = _pool_for_combo(locale, primary, secondary, p.relationship)
     if not pool:
@@ -2062,16 +2275,14 @@ def _pool_for_combo_old(locale: str, primary: str, secondary: str, relationship:
 
 
 def _pool_for(locale: str, occasion: str, relationship: str) -> list:
-    # Pehle exact locale+occasion+relationship, phir English same occasion, phir English christmas
-    loc_pool = COMPOSE_POOL.get(locale) or {}
+    # Exact locale + occasion + relationship first, then English for the same occasion.
+    # A legacy occasion id is mapped to New Year first, so it can never hit a missing pool.
+    occasion = _clean_occasion(occasion)
     for loc in (locale, "en"):
         occ_pool = COMPOSE_POOL.get(loc, {}).get(occasion) or {}
         if occ_pool.get(relationship):
             return list(occ_pool[relationship])
-    if occasion != "christmas":
-        # Non-Christmas occasion ke liye Christmas message kabhi nahi dena
-        return []
-    return list(COMPOSE_POOL.get("en", {}).get("christmas", {}).get(relationship, []))
+    return []
 
 
 def _compose_v2_fallback(p: "ComposeV2Request") -> list:
@@ -2149,8 +2360,8 @@ def list_owner_tributes(key: str, response: Response):
     sql = (
         "SELECT token, serial_id, recipient_name, sender_name, relationship, nickname, "
         "dedication_date, star_alignment, symphony_id, memory_note, message, "
-        "amount_usd, amount_subunits, currency, show_amount, verified_at, occasion, photo_url, audio_url, unlock_at, secondary_occasion, "
-        "photos_json, video_url, video_public_id, video_duration, "
+        "amount_usd, amount_subunits, currency, show_amount, verified_at, occasion, locale, photo_url, audio_url, unlock_at, secondary_occasion, "
+        "birthday_config, photos_json, video_url, video_public_id, video_duration, "
         "pre_reveal_mode, pre_reveal_responses, pre_reveal_status, pre_reveal_opened_at, pre_reveal_updated_at "
         "FROM tributes WHERE owner_hash = ? AND status = 'VERIFIED' "
         "ORDER BY verified_at DESC LIMIT 50"
@@ -2166,12 +2377,17 @@ def list_owner_tributes(key: str, response: Response):
     items = []
     for r in rows:
         d = dict(r)
+        d["occasion"] = _read_occasion(d.get("occasion"))
+        d["secondary_occasion"] = _read_secondary(d["occasion"], d.get("secondary_occasion"))
         d["show_amount"] = bool(d["show_amount"])
         d["is_live_test"] = d["amount_subunits"] == 100 and d["currency"] == "INR"
         d["pre_reveal_mode"] = d.get("pre_reveal_mode") or "none"
         d["pre_reveal_responses"] = _parse_pre_reveal_responses(d.get("pre_reveal_responses"))
         d["pre_reveal_status"] = d.get("pre_reveal_status") or "not_opened"
         d["photos"] = _parse_photos_json(d.get("photos_json"), d.get("photo_url"))
+        d["birthday_config"] = (
+            _parse_birthday_config(d.get("birthday_config")) if d.get("occasion") == "birthday" else None
+        )
         d.pop("photos_json", None)
         d.pop("video_public_id", None)
         d.pop("amount_subunits", None)
@@ -2183,32 +2399,35 @@ def list_owner_tributes(key: str, response: Response):
                 r = db_fetchone(conn, "SELECT choice, created_at FROM tribute_replies WHERE token = ?", (it["token"],))
                 it["reply"] = r["choice"] if r else None
                 it["reply_at"] = r["created_at"] if r else None
+                it["birthday_interaction"] = (
+                    _get_birthday_interaction(it["token"]) if it.get("occasion") == "birthday" else None
+                )
     return {"items": items}
 
 
 OCCASION_GREETINGS_I18N = {
     "hi-Latn": {
-        "christmas": "Merry Christmas", "birthday": "Happy Birthday",
+        "birthday": "Happy Birthday",
         "anniversary": "Happy Anniversary", "diwali": "Happy Diwali",
-        "eid": "Eid Mubarak", "new_year": "Happy New Year",
+        "eid": "Eid Mubarak", "new_year": "Happy New Year 2027",
         "sorry": "Sorry, sach mein", "miss_you": "Miss You", "thank_you": "Shukriya",
     },
     "hi": {
-        "christmas": "क्रिसमस मुबारक", "birthday": "जन्मदिन मुबारक",
+        "birthday": "जन्मदिन मुबारक",
         "anniversary": "सालगिरह मुबारक", "diwali": "दीवाली मुबारक",
-        "eid": "ईद मुबारक", "new_year": "नए साल की शुभकामनाएँ",
+        "eid": "ईद मुबारक", "new_year": "नए साल 2027 की शुभकामनाएँ",
         "sorry": "सच्चे दिल से माफ़ी", "miss_you": "तुम्हारी याद आ रही है", "thank_you": "शुक्रिया",
     },
     "es": {
-        "christmas": "Feliz Navidad", "birthday": "Feliz cumpleaños",
+        "birthday": "Feliz cumpleaños",
         "anniversary": "Feliz aniversario", "diwali": "Feliz Diwali",
-        "eid": "Feliz Eid", "new_year": "Feliz Año Nuevo",
+        "eid": "Feliz Eid", "new_year": "Feliz Año Nuevo 2027",
         "sorry": "Lo siento de verdad", "miss_you": "Te extraño", "thank_you": "Gracias",
     },
     "fr": {
-        "christmas": "Joyeux Noël", "birthday": "Joyeux anniversaire",
+        "birthday": "Joyeux anniversaire",
         "anniversary": "Joyeux anniversaire de mariage", "diwali": "Joyeux Diwali",
-        "eid": "Joyeux Aïd", "new_year": "Bonne année",
+        "eid": "Joyeux Aïd", "new_year": "Bonne année 2027",
         "sorry": "Je suis sincèrement désolé", "miss_you": "Tu me manques", "thank_you": "Merci",
     },
 }
@@ -2231,12 +2450,11 @@ SHARE_DESCRIPTIONS = {
 }
 
 OCCASION_GREETINGS = {
-    "christmas": "Merry Christmas",
     "birthday": "Happy Birthday",
     "anniversary": "Happy Anniversary",
     "diwali": "Happy Diwali",
     "eid": "Eid Mubarak",
-    "new_year": "Happy New Year",
+    "new_year": "Happy New Year 2027",
     "sorry": "I Am Truly Sorry",
     "miss_you": "I Miss You",
     "thank_you": "Thank You",
@@ -2267,7 +2485,7 @@ def share_preview(token: str):
     # Sirf VERIFIED cards ka naam preview mein dikhega. Message kabhi nahi.
     if row and row["status"] == "VERIFIED":
         loc = _clean_locale(row["locale"])
-        occ = row["occasion"] or "christmas"
+        occ = _read_occasion(row["occasion"])
         greeting = (
             OCCASION_GREETINGS_I18N.get(loc, {}).get(occ)
             or OCCASION_GREETINGS.get(occ, "A Special Tribute")
@@ -2411,7 +2629,7 @@ def _best_effort_cloudinary_destroy(public_id, resource_type):
 
 def _locked_owned_media_row(conn, token, key):
     sql = """
-        SELECT token, status, owner_hash, photo_url, audio_url, photos_json,
+        SELECT token, status, owner_hash, occasion, birthday_config, photo_url, audio_url, photos_json,
                video_url, video_public_id, video_duration
         FROM tributes WHERE token = ?
     """
@@ -2596,6 +2814,159 @@ def add_tribute_photo(token: str, payload: PhotoUploadRequest):
         _best_effort_cloudinary_destroy(payload.public_id, "image")
         raise HTTPException(status_code=400, detail="A tribute can have no more than 5 photos.")
     return {"ok": True, "photos": photos}
+
+
+@app.post("/api/tributes/{token}/birthday-photo/sign")
+def birthday_photo_sign(token: str, payload: MediaKeyRequest):
+    _load_owned_uploadable(token, payload.key)
+    return _media_sign_response(
+        f"{token}_birthday_photo_{uuid.uuid4().hex}",
+        "image",
+        "jpg,png,webp",
+    )
+
+
+@app.post("/api/tributes/{token}/birthday-photo")
+def save_birthday_photo(token: str, payload: BirthdayPhotoSaveRequest):
+    _load_owned_uploadable(token, payload.key)
+    if not payload.public_id.startswith(f"{token}_birthday_photo_"):
+        raise HTTPException(status_code=400, detail="Invalid birthday photo asset identifier.")
+    asset = _validated_cloudinary_asset(
+        payload.public_id, "image", {"jpg", "jpeg", "png", "webp"}, 5 * 1024 * 1024
+    )
+    cloud = os.getenv("CLOUDINARY_CLOUD_NAME", "").strip()
+    secure_url = asset.get("secure_url") or ""
+    expected_prefix = f"https://res.cloudinary.com/{cloud}/image/upload/"
+    if not cloud or not secure_url.startswith(expected_prefix):
+        _best_effort_cloudinary_destroy(payload.public_id, "image")
+        raise HTTPException(status_code=400, detail="Cloudinary returned an invalid birthday photo URL.")
+
+    photo_url = secure_url.replace(
+        "/image/upload/", "/image/upload/f_auto,q_auto,w_1600,c_limit/", 1
+    )
+    old_public_id = None
+    with db_session() as conn:
+        row = _locked_owned_media_row(conn, token, payload.key)
+        if row["occasion"] != "birthday":
+            raise HTTPException(status_code=400, detail="This tribute does not have a birthday surprise.")
+        config = _parse_birthday_config(row["birthday_config"])
+        old_public_id = config.get("surprise_photo_public_id")
+        config["surprise_photo_url"] = photo_url
+        config["surprise_photo_public_id"] = asset["public_id"]
+        db_execute(
+            conn,
+            "UPDATE tributes SET birthday_config = ? WHERE token = ?",
+            (json.dumps(config, ensure_ascii=False, separators=(",", ":")), token),
+        )
+
+    if (
+        old_public_id
+        and old_public_id != asset["public_id"]
+        and old_public_id.startswith(f"etoile/{token}_birthday_photo_")
+    ):
+        _best_effort_cloudinary_destroy(old_public_id, "image")
+    return {"ok": True, "birthday_config": config}
+
+
+@app.post("/api/tributes/{token}/birthday-photo/delete")
+def delete_birthday_photo(token: str, payload: MediaKeyRequest):
+    old_public_id = None
+    with db_session() as conn:
+        row = _locked_owned_media_row(conn, token, payload.key)
+        if row["occasion"] != "birthday":
+            raise HTTPException(status_code=400, detail="This tribute does not have a birthday surprise.")
+        config = _parse_birthday_config(row["birthday_config"])
+        old_public_id = config.get("surprise_photo_public_id")
+        config["surprise_photo_url"] = None
+        config["surprise_photo_public_id"] = None
+        db_execute(
+            conn,
+            "UPDATE tributes SET birthday_config = ? WHERE token = ?",
+            (json.dumps(config, ensure_ascii=False, separators=(",", ":")), token),
+        )
+    if old_public_id and old_public_id.startswith(f"etoile/{token}_birthday_photo_"):
+        _best_effort_cloudinary_destroy(old_public_id, "image")
+    return {"ok": True, "birthday_config": config}
+
+
+class BirthdayVoiceSaveRequest(MediaKeyRequest):
+    public_id: str = Field(..., min_length=20, max_length=180)
+
+
+@app.post("/api/tributes/{token}/birthday-voice/sign")
+def birthday_voice_sign(token: str, payload: MediaKeyRequest):
+    _load_owned_uploadable(token, payload.key)
+    return _media_sign_response(
+        f"{token}_birthday_voice_{uuid.uuid4().hex}",
+        "video",
+        "mp4,webm",
+    )
+
+
+@app.post("/api/tributes/{token}/birthday-voice")
+def save_birthday_voice(token: str, payload: BirthdayVoiceSaveRequest):
+    _load_owned_uploadable(token, payload.key)
+    if not payload.public_id.startswith(f"{token}_birthday_voice_"):
+        raise HTTPException(status_code=400, detail="Invalid voice wish asset identifier.")
+    asset = _validated_cloudinary_asset(
+        payload.public_id, "video", {"mp4", "webm", "m4a", "ogg"}, 3 * 1024 * 1024
+    )
+    duration = get_cloudinary_video_duration(asset)
+    if (
+        isinstance(duration, (int, float))
+        and not isinstance(duration, bool)
+        and duration > 25
+    ):
+        _best_effort_cloudinary_destroy(payload.public_id, "video")
+        raise HTTPException(status_code=400, detail="Voice wish must be 20 seconds or shorter.")
+    cloud = os.getenv("CLOUDINARY_CLOUD_NAME", "").strip()
+    secure_url = asset.get("secure_url") or ""
+    if not cloud or not secure_url.startswith(f"https://res.cloudinary.com/{cloud}/video/upload/"):
+        _best_effort_cloudinary_destroy(payload.public_id, "video")
+        raise HTTPException(status_code=400, detail="Cloudinary returned an invalid voice wish URL.")
+
+    old_public_id = None
+    with db_session() as conn:
+        row = _locked_owned_media_row(conn, token, payload.key)
+        if row["occasion"] != "birthday":
+            raise HTTPException(status_code=400, detail="This tribute does not have a birthday surprise.")
+        config = _parse_birthday_config(row["birthday_config"])
+        old_public_id = config.get("voice_wish_public_id")
+        config["voice_wish_url"] = secure_url
+        config["voice_wish_public_id"] = asset["public_id"]
+        db_execute(
+            conn,
+            "UPDATE tributes SET birthday_config = ? WHERE token = ?",
+            (json.dumps(config, ensure_ascii=False, separators=(",", ":")), token),
+        )
+    if (
+        old_public_id
+        and old_public_id != asset["public_id"]
+        and old_public_id.startswith(f"etoile/{token}_birthday_voice_")
+    ):
+        _best_effort_cloudinary_destroy(old_public_id, "video")
+    return {"ok": True, "birthday_config": config}
+
+
+@app.post("/api/tributes/{token}/birthday-voice/delete")
+def delete_birthday_voice(token: str, payload: MediaKeyRequest):
+    old_public_id = None
+    with db_session() as conn:
+        row = _locked_owned_media_row(conn, token, payload.key)
+        if row["occasion"] != "birthday":
+            raise HTTPException(status_code=400, detail="This tribute does not have a birthday surprise.")
+        config = _parse_birthday_config(row["birthday_config"])
+        old_public_id = config.get("voice_wish_public_id")
+        config["voice_wish_url"] = None
+        config["voice_wish_public_id"] = None
+        db_execute(
+            conn,
+            "UPDATE tributes SET birthday_config = ? WHERE token = ?",
+            (json.dumps(config, ensure_ascii=False, separators=(",", ":")), token),
+        )
+    if old_public_id and old_public_id.startswith(f"etoile/{token}_birthday_voice_"):
+        _best_effort_cloudinary_destroy(old_public_id, "video")
+    return {"ok": True, "birthday_config": config}
 
 
 @app.patch("/api/tributes/{token}/photos")

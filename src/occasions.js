@@ -8,10 +8,31 @@ export const RELATIONSHIPS = [
 
 export const OCCASIONS = [
   {
-    id: 'christmas',
-    label: 'Christmas',
-    greeting: 'Merry Christmas',
-    messages: null, // Christmas ke messages App.jsx ke POETIC_TRIBUTES mein hain
+    id: 'new_year',
+    label: 'New Year 2027',
+    greeting: 'Happy New Year 2027',
+    messages: {
+      'Lover / Soulmate': [
+        'As this year closes, I am grateful for every moment we shared. As 2027 begins, I want to keep building a life with you, one quiet golden evening at a time.',
+        'Happy New Year 2027, my love. May the year ahead hold all the warmth, courage, and joy that you have given me.',
+      ],
+      'Crush (Bold Confession)': [
+        'A new year is a good time to be brave. I hoped you would be part of my plans for 2027, and I wanted to say it clearly.',
+        'Here is to new beginnings, and maybe something new between us. No pressure, just honesty. Happy New Year 2027.',
+      ],
+      'Family / Parents': [
+        'Thank you for another year of love, patience, and guidance. As we step into 2027, I pray for your health, peace, and happiness.',
+        'Happy New Year 2027 to the people who taught me everything. May this year bring you the rest and joy you deserve.',
+      ],
+      'Ride-or-Die Best Friend': [
+        'Another year, another round of chaos, and I am already excited for what 2027 brings. Happy New Year to my forever partner in crime.',
+        'New year, same loyalty. Here is to more adventures, more laughs, and more of you in my life.',
+      ],
+      'VIP / Mentor': [
+        'As 2027 begins, I want to thank you for your leadership and generosity. May this year bring you milestones worthy of your vision.',
+        'Happy New Year 2027. Wishing you clarity, strength, and remarkable achievements in the year ahead.',
+      ],
+    },
   },
   {
     id: 'birthday',
@@ -148,94 +169,14 @@ export const OCCASIONS = [
       ],
     },
   },
-  {
-    id: 'new_year',
-    label: 'New Year',
-    greeting: 'Happy New Year',
-    messages: {
-      'Lover / Soulmate': [
-        'As this year closes, I am grateful for every moment we shared. Next year, I want to build even more memories with you.',
-        'Happy New Year, my love. May the year ahead hold all the warmth, courage, and joy that you have given me.',
-      ],
-      'Crush (Bold Confession)': [
-        'A new year is a good time to be brave. I hoped you would be part of my plans for the year ahead, and I wanted to say it clearly.',
-        'Here is to new beginnings, and maybe something new between us. No pressure, just honesty. Happy New Year.',
-      ],
-      'Family / Parents': [
-        'Thank you for another year of love, patience, and guidance. As we step into the new year, I pray for your health, peace, and happiness.',
-        'Happy New Year to the people who taught me everything. May this year bring you the rest and joy you deserve.',
-      ],
-      'Ride-or-Die Best Friend': [
-        'Another year, another round of chaos, and I am already excited for what comes next. Happy New Year to my forever partner in crime.',
-        'New year, same loyalty. Here is to more adventures, more laughs, and more of you in my life.',
-      ],
-      'VIP / Mentor': [
-        'As a new year begins, I want to thank you for your leadership and generosity. May this year bring you milestones worthy of your vision.',
-        'Happy New Year. Wishing you clarity, strength, and remarkable achievements in the year ahead.',
-      ],
-    },
-  },
+
 ];
 
 export function getOccasion(id) {
   return OCCASIONS.find((o) => o.id === id) || OCCASIONS[0];
 }
 
-// Christmas ke liye null return karta hai, taaki App.jsx ka purana POETIC_TRIBUTES use ho
-// Christmas ke Hinglish aur Hindi messages (har relationship ke 2 messages)
-const CHRISTMAS_LOCALIZED = {
-  'hi-Latn': {
-    'Lover / Soulmate': [
-      'Is Christmas mujhe ek aisi yaad chahiye thi jo kabhi purani na ho. Tumhare saath har sham ek kahani lagti hai, aur tum meri sabse khoobsurat kahani ho.',
-      'Har December ki roshni mujhe tumhari yaad dilati hai. Ye monument mera wada hai: jahan bhi waqt hume le jaye, mera dil sirf tumhara rahega.',
-    ],
-    'Crush (Bold Confession)': [
-      'Main ab aur chhupa nahi sakta ki tum mere liye kitni khaas ho. Is Christmas maine tumhare liye ek aisi yaad banayi hai jo sirf tumhari hai.',
-      'Ek simple wish mere liye kaafi nahi thi. Ye meri himmat hai: tum mere sochne ka sabse pasandida hissa ho, aur main chahta hoon tum ye jaan lo.',
-    ],
-    'Family / Parents': [
-      'Aapne jo sabr, pyaar aur mazboothi di hai, uska shukriya kaise ada karun. Ye Christmas monument aapke liye, izzat aur pyaar ke saath.',
-      'Mere har sapne ki zameen aapne hi tayyar ki hai. Meri zindagi ki sabse badi daulat aap hain. Merry Christmas.',
-    ],
-    'Ride-or-Die Best Friend': [
-      'Mushkil waqt ho ya jeet ki raat, tum hamesha mere saath khade rahe. Merry Christmas us dost ko jiski vafadari sone se bhi keemti hai.',
-      'Dosti ka ye monument tumhare naam. Agle kai saal bhi aise hi saath rehna, tum legend ho.',
-    ],
-    'VIP / Mentor': [
-      'Aapki soch aur imaandari ne mujhe bahut kuch sikhaya hai. Merry Christmas, ye monument aapke maargdarshan ke liye mera sammaan hai.',
-      'Aapke saath bitaye pal aur aapki salaah mere liye anmol hain. Is saal ki badhai aur aage ki kamyabi ke liye shubhkamnayein.',
-    ],
-  },
-  hi: {
-    'Lover / Soulmate': [
-      'इस क्रिसमस मैं तुम्हारे लिए एक ऐसी याद बनाना चाहता था जो कभी पुरानी न हो। तुम्हारे साथ हर शाम एक कहानी लगती है, और तुम मेरी सबसे खूबसूरत कहानी हो।',
-      'हर दिसंबर की रोशनी मुझे तुम्हारी याद दिलाती है। ये स्मारक मेरा वादा है: जहाँ भी वक़्त हमें ले जाए, मेरा दिल सिर्फ़ तुम्हारा रहेगा।',
-    ],
-    'Crush (Bold Confession)': [
-      'अब मैं और नहीं छिपा सकता कि तुम मेरे लिए कितनी खास हो। इस क्रिसमस मैंने तुम्हारे लिए एक ऐसी याद बनाई है जो सिर्फ़ तुम्हारी है।',
-      'एक साधारण सी शुभकामना मेरे लिए काफ़ी नहीं थी। ये मेरी हिम्मत है: तुम मेरे सबसे पसंदीदा ख़यालों में हो, और मैं चाहता हूँ कि तुम ये जान लो।',
-    ],
-    'Family / Parents': [
-      'आपने जो सब्र, प्यार और मज़बूती दी है, उसका शुक्रिया कैसे अदा करूँ। ये क्रिसमस स्मारक आपके लिए, इज़्ज़त और प्यार के साथ।',
-      'मेरे हर सपने की ज़मीन आपने ही तैयार की है। मेरी ज़िंदगी की सबसे बड़ी दौलत आप हैं। क्रिसमस की ढेरों शुभकामनाएँ।',
-    ],
-    'Ride-or-Die Best Friend': [
-      'मुश्किल वक़्त हो या जीत की रात, तुम हमेशा मेरे साथ खड़े रहे। क्रिसमस की शुभकामनाएँ उस दोस्त को जिसकी वफ़ादारी सोने से भी कीमती है।',
-      'दोस्ती का ये स्मारक तुम्हारे नाम। आने वाले कई सालों तक ऐसे ही साथ रहना।',
-    ],
-    'VIP / Mentor': [
-      'आपकी सोच और ईमानदारी ने मुझे बहुत कुछ सिखाया है। क्रिसमस की बधाई, ये स्मारक आपके मार्गदर्शन के लिए मेरा सम्मान है।',
-      'आपके साथ बिताए पल और आपकी सलाह मेरे लिए अनमोल हैं। इस साल की बधाई और आगे की कामयाबी के लिए शुभकामनाएँ।',
-    ],
-  },
-};
-
 export function getTributeMessages(occasionId, relationship, locale = 'en') {
-  if (occasionId === 'christmas') {
-    // Christmas ke liye null ka matlab App.jsx ke English POETIC_TRIBUTES use honge
-    const loc = CHRISTMAS_LOCALIZED[locale];
-    return (loc && loc[relationship]) || null;
-  }
   const otherLoc = OTHER_LOCALIZED[locale];
   if (otherLoc && otherLoc[occasionId] && otherLoc[occasionId][relationship]) {
     return otherLoc[occasionId][relationship];
@@ -510,6 +451,54 @@ const OTHER_LOCALIZED = {
       'VIP / Mentor': [
         'नए साल की शुरुआत पर, आपके नेतृत्व और उदारता के लिए शुक्रिया। ये साल आपकी सोच के लायक उपलब्धियाँ लाए।',
         'नए साल की शुभकामनाएँ। आपको स्पष्टता, मज़बूत इरादा और शानदार कामयाबी मिले।',
+      ],
+    },
+  },
+  es: {
+    new_year: {
+      'Lover / Soulmate': [
+        'Al cerrarse este año, agradezco cada momento que compartimos. Que 2027 nos encuentre construyendo aún más recuerdos juntos.',
+        'Feliz Año Nuevo 2027, mi amor. Que el año que empieza traiga toda la calidez, el valor y la alegría que tú me has dado.',
+      ],
+      'Crush (Bold Confession)': [
+        'Un año nuevo es un buen momento para ser valiente. Esperaba que formaras parte de mis planes para 2027 y quise decírtelo con claridad.',
+        'Brindo por los nuevos comienzos y quizás por algo nuevo entre nosotros. Sin presión, solo sinceridad. Feliz Año Nuevo 2027.',
+      ],
+      'Family / Parents': [
+        'Gracias por otro año de amor, paciencia y guía. Al entrar en 2027, deseo para ustedes salud, paz y felicidad.',
+        'Feliz Año Nuevo 2027 a quienes me enseñaron todo. Que este año les traiga el descanso y la alegría que merecen.',
+      ],
+      'Ride-or-Die Best Friend': [
+        'Otro año, otra ronda de caos, y ya tengo ganas de ver lo que trae 2027. Feliz Año Nuevo a mi eterno cómplice.',
+        'Año nuevo, misma lealtad. Por más aventuras, más risas y más de ti en mi vida.',
+      ],
+      'VIP / Mentor': [
+        'Al comenzar 2027, quiero agradecerte tu liderazgo y tu generosidad. Que este año te traiga logros dignos de tu visión.',
+        'Feliz Año Nuevo 2027. Te deseo claridad, fortaleza y logros extraordinarios en el año que comienza.',
+      ],
+    },
+  },
+  fr: {
+    new_year: {
+      'Lover / Soulmate': [
+        'Alors que cette année s’achève, je garde chaque instant partagé avec gratitude. Que 2027 nous voie bâtir encore plus de souvenirs ensemble.',
+        'Bonne année 2027, mon amour. Que l’année qui commence t’apporte toute la chaleur, le courage et la joie que tu m’as donnés.',
+      ],
+      'Crush (Bold Confession)': [
+        'Une nouvelle année est le bon moment pour oser. J’espérais que tu fasses partie de mes projets pour 2027, et je voulais te le dire clairement.',
+        'À de nouveaux départs, et peut-être à quelque chose de nouveau entre nous. Sans pression, juste de l’honnêteté. Bonne année 2027.',
+      ],
+      'Family / Parents': [
+        'Merci pour une année de plus d’amour, de patience et de conseils. En entrant dans 2027, je vous souhaite santé, paix et bonheur.',
+        'Bonne année 2027 à ceux qui m’ont tout appris. Que cette année vous apporte le repos et la joie que vous méritez.',
+      ],
+      'Ride-or-Die Best Friend': [
+        'Une année de plus, une nouvelle dose de chaos, et j’ai déjà hâte de voir ce que 2027 nous réserve. Bonne année à mon complice de toujours.',
+        'Nouvelle année, même loyauté. À plus d’aventures, plus de fous rires et plus de toi dans ma vie.',
+      ],
+      'VIP / Mentor': [
+        'Alors que 2027 commence, je tiens à vous remercier pour votre leadership et votre générosité. Que cette année vous apporte des réussites à la hauteur de votre vision.',
+        'Bonne année 2027. Je vous souhaite clarté, force et de remarquables réussites pour l’année à venir.',
       ],
     },
   },
